@@ -99,9 +99,11 @@ describe('voice: multilingual command interpretation preview (no direct writes)'
 describe('worker reminders: scheduling, quiet hours, acceptance and completion', () => {
   it('defers personal reminders during quiet hours, delivers them after, and disables one-off reminders', async () => {
     const user = await login(app, 'Reminder Tester');
-    const created = await user.agent.post('/v1/reminders').set('Authorization', user.auth).send({ title: 'Pay rent', scheduledAt: isoMinutesAgo(2), timezone: 'Asia/Kolkata' });
+    const created = await user.agent.post('/v1/reminders').set('Authorization', user.auth).send({ title: 'Pay rent', scheduledAt: new Date(Date.now() + 3_600_000).toISOString(), timezone: 'Asia/Kolkata' });
     expect(created.status).toBe(201);
     const reminderId = created.body.data.id as string;
+    // Simulate the scheduled time arriving so the worker picks it up.
+    await prisma.reminder.update({ where: { id: reminderId }, data: { scheduledAt: new Date(isoMinutesAgo(2)) } });
 
     const quiet = quietWindowCoveringNow('Asia/Kolkata');
     const setQuiet = await user.agent.patch('/v1/preferences').set('Authorization', user.auth).send({ quietHours: { enabled: true, ...quiet } });
@@ -136,10 +138,11 @@ describe('worker reminders: scheduling, quiet hours, acceptance and completion',
     expect(redeem.status).toBe(201);
     const spaceId = redeem.body.data.space.id as string;
 
-    const created = await alice.agent.post(`/v1/spaces/${spaceId}/reminders`).set('Authorization', alice.auth).send({ title: 'Book train tickets', scheduledAt: isoMinutesAgo(2), timezone: 'Asia/Kolkata' });
+    const created = await alice.agent.post(`/v1/spaces/${spaceId}/reminders`).set('Authorization', alice.auth).send({ title: 'Book train tickets', scheduledAt: new Date(Date.now() + 3_600_000).toISOString(), timezone: 'Asia/Kolkata' });
     expect(created.status).toBe(201);
     const reminder = created.body.data;
     expect(reminder.recipients.find((r: { userId: string }) => r.userId === bob.userId).consent).toBe('pending');
+    await prisma.sharedReminder.update({ where: { id: reminder.id }, data: { scheduledAt: new Date(isoMinutesAgo(2)) } });
 
     // Before acceptance, the worker must not deliver anything to Bob.
     await runWorkerOnce();

@@ -4,6 +4,52 @@ import { app } from '../app';
 import { login } from './setup';
 
 describe('goals, learning, notes, dashboard and global search', () => {
+  it('enforces reminder, goal and transaction input validation and goal idempotency', async () => {
+    const user = await login(app, 'Validation Tester');
+    const today = todayInTimezone('Asia/Kolkata');
+
+    const pastReminder = await user.agent.post('/v1/reminders').set('Authorization', user.auth).send({
+      title: 'Too late',
+      scheduledAt: new Date(Date.now() - 60_000).toISOString(),
+      timezone: 'Asia/Kolkata',
+    });
+    expect(pastReminder.status).toBe(400);
+
+    const badTimezone = await user.agent.post('/v1/reminders').set('Authorization', user.auth).send({
+      title: 'Bad timezone',
+      scheduledAt: new Date(Date.now() + 3_600_000).toISOString(),
+      timezone: 'Not/A_Real_Zone',
+    });
+    expect(badTimezone.status).toBe(400);
+
+    const goal = await user.agent.post('/v1/goals').set('Authorization', user.auth).send({ title: 'Read books', target: 10, unit: 'books' });
+    expect(goal.status).toBe(201);
+    const goalId = goal.body.data.id as string;
+
+    const tooPrecise = await user.agent.post(`/v1/goals/${goalId}/logs`).set('Authorization', user.auth).send({ delta: 1.234 });
+    expect(tooPrecise.status).toBe(400);
+    const tooLarge = await user.agent.post(`/v1/goals/${goalId}/logs`).set('Authorization', user.auth).send({ delta: 2_000_000_000 });
+    expect(tooLarge.status).toBe(400);
+    const negativeProgress = await user.agent.post(`/v1/goals/${goalId}/logs`).set('Authorization', user.auth).send({ delta: -1 });
+    expect(negativeProgress.status).toBe(400);
+
+    const idempotencyKey = 'goal-idempotency-test-1';
+    const first = await user.agent.post(`/v1/goals/${goalId}/logs`).set('Authorization', user.auth).set('Idempotency-Key', idempotencyKey).send({ delta: 2 });
+    expect(first.status).toBe(201);
+    const retry = await user.agent.post(`/v1/goals/${goalId}/logs`).set('Authorization', user.auth).set('Idempotency-Key', idempotencyKey).send({ delta: 2 });
+    expect(retry.status).toBe(200);
+    expect(retry.body.data.id).toBe(first.body.data.id);
+    const goalAfter = await user.agent.get(`/v1/goals/${goalId}`).set('Authorization', user.auth);
+    expect(goalAfter.body.data.current).toBe(2);
+
+    const cats = await user.agent.get('/v1/categories?type=expense').set('Authorization', user.auth);
+    const categoryId = cats.body.data[0].id;
+    const invalidDate = await user.agent.post('/v1/transactions').set('Authorization', user.auth).send({ type: 'expense', amount: 100, categoryId, occurredOn: '2026-02-30' });
+    expect(invalidDate.status).toBe(400);
+    const hugeAmount = await user.agent.post('/v1/transactions').set('Authorization', user.auth).send({ type: 'expense', amount: 2_000_000_000, categoryId, occurredOn: today });
+    expect(hugeAmount.status).toBe(400);
+  });
+
   it('tracks goals with milestones and logs, learning hours, Second Brain content, dashboard and search', async () => {
     const user = await login(app, 'Ananya Rao');
     const today = todayInTimezone('Asia/Kolkata');

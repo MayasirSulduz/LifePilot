@@ -53,6 +53,9 @@ describe('habits: schedule, check-ins and streaks', () => {
 
     const todayLog = await user.agent.put(`/v1/habit-logs/${habit.id}/${today}`).set('Authorization', user.auth).send({ value: 1 });
     expect(todayLog.status).toBe(201);
+    const idempotentRetry = await user.agent.put(`/v1/habit-logs/${habit.id}/${today}`).set('Authorization', user.auth).send({ value: 1 });
+    expect(idempotentRetry.status).toBe(200);
+    expect(idempotentRetry.body.data.version).toBe(todayLog.body.data.version);
 
     const updated = await user.agent
       .patch(`/v1/habits/${habit.id}`)

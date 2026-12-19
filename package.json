@@ -1,0 +1,23 @@
+{
+  "name": "lifepilot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LifePilot — Android-first personal life management platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @lifepilot/api",
+    "dev:worker": "npm run dev:worker -w @lifepilot/api",
+    "dev:mobile": "npm run start -w @lifepilot/mobile",
+    "build": "npm run build -w @lifepilot/shared && npm run build -w @lifepilot/api",
+    "typecheck": "npm run typecheck -w @lifepilot/shared && npm run typecheck -w @lifepilot/api && npm run typecheck -w @lifepilot/mobile",
+    "test": "npm run test -w @lifepilot/shared && npm run test -w @lifepilot/api && npm run test -w @lifepilot/mobile",
+    "db:migrate": "npm run db:migrate -w @lifepilot/api",
+    "db:seed": "npm run db:seed -w @lifepilot/api"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

@@ -1,0 +1,1090 @@
+// LifePilot Prisma schema
+// PostgreSQL, UUID keys, snake_case table names, timestamptz and Decimal money.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ───────────────────────────── Identity & content ─────────────────────────────
+
+model Profile {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @unique @db.Uuid
+  displayName          String
+  avatarKey            String?
+  timezone             String    @default("Asia/Kolkata")
+  currency             String    @default("INR")
+  accountStatus        String    @default("active")
+  onboardingCompletedAt DateTime? @db.Timestamptz(6)
+  deletionRequestedAt  DateTime? @db.Timestamptz(6)
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@map("profiles")
+}
+
+model Preference {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @unique @db.Uuid
+  theme             String   @default("light")
+  quietHours        Json?
+  notificationPrefs Json?
+  locale            String   @default("en-IN")
+  voiceEnabled      Boolean  @default(false)
+  readAloud         Boolean  @default(true)
+  speechRate        Float    @default(1)
+  simplifiedMode    Boolean  @default(false)
+  textScale         Float    @default(1)
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("preferences")
+}
+
+model PushToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  token      String   @unique
+  deviceId   String
+  platform   String   @default("android")
+  enabled    Boolean  @default(true)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@map("push_tokens")
+}
+
+model LegalDocument {
+  id            String   @id @default(uuid()) @db.Uuid
+  documentKey   String
+  version       String
+  title         String
+  body          String   @db.Text
+  effectiveDate DateTime @db.Date
+  publishedAt   DateTime @default(now()) @db.Timestamptz(6)
+  active        Boolean  @default(true)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([documentKey, version])
+  @@map("legal_documents")
+}
+
+model LegalAcceptance {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  documentKey String
+  version     String
+  acceptedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([userId, documentKey, version])
+  @@map("legal_acceptances")
+}
+
+model HelpArticle {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  title     String
+  body      String   @db.Text
+  keywords  String[] @default([])
+  version   Int      @default(1)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("help_articles")
+}
+
+// ───────────────────────────── Tasks & focus ─────────────────────────────
+
+model Task {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  title        String
+  description  String?   @db.Text
+  dueAt        DateTime? @db.Timestamptz(6)
+  dueOn        DateTime? @db.Date
+  priority     String    @default("medium")
+  status       String    @default("open")
+  recurrence   Json?
+  seriesId     String?   @db.Uuid
+  occurrenceOn DateTime? @db.Date
+  completedAt  DateTime? @db.Timestamptz(6)
+  version      Int       @default(1)
+  deletedAt    DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  subtasks Subtask[]
+
+  @@unique([userId, seriesId, occurrenceOn])
+  @@index([userId, status, dueAt])
+  @@index([userId, dueOn])
+  @@index([userId, updatedAt])
+  @@map("tasks")
+}
+
+model Subtask {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  taskId      String   @db.Uuid
+  title       String
+  completed   Boolean  @default(false)
+  position    Int      @default(0)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, taskId, position])
+  @@map("subtasks")
+}
+
+model FocusSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  taskId         String?   @db.Uuid
+  startedAt      DateTime  @default(now()) @db.Timestamptz(6)
+  endedAt        DateTime? @db.Timestamptz(6)
+  elapsedSeconds Int       @default(0)
+  pausedAt       DateTime? @db.Timestamptz(6)
+  resumedAt      DateTime? @db.Timestamptz(6)
+  status         String    @default("running")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, startedAt])
+  @@map("focus_sessions")
+}
+
+// ───────────────────────────── Finance ─────────────────────────────
+
+model Category {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  name           String
+  normalizedName String
+  type           String
+  archivedAt     DateTime? @db.Timestamptz(6)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, type, normalizedName])
+  @@index([userId, type])
+  @@map("categories")
+}
+
+model Transaction {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  categoryId    String    @db.Uuid
+  type          String
+  amount        Decimal   @db.Decimal(14, 2)
+  occurredAt    DateTime  @db.Timestamptz(6)
+  occurredOn    DateTime  @db.Date
+  note          String?
+  paymentMethod String?
+  version       Int       @default(1)
+  deletedAt     DateTime? @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([userId, occurredOn])
+  @@index([userId, type, categoryId, occurredOn])
+  @@index([userId, updatedAt])
+  @@map("transactions")
+}
+
+model Budget {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  categoryId  String   @db.Uuid
+  month       DateTime @db.Date
+  limitAmount Decimal  @db.Decimal(14, 2)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, categoryId, month])
+  @@index([userId, month])
+  @@map("budgets")
+}
+
+model SavingsGoal {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  title        String
+  targetAmount Decimal   @db.Decimal(14, 2)
+  deadline     DateTime? @db.Date
+  status       String    @default("active")
+  version      Int       @default(1)
+  deletedAt    DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  contributions SavingsContribution[]
+
+  @@index([userId, status])
+  @@map("savings_goals")
+}
+
+model SavingsContribution {
+  id                      String   @id @default(uuid()) @db.Uuid
+  userId                  String   @db.Uuid
+  goalId                  String   @db.Uuid
+  amount                  Decimal  @db.Decimal(14, 2)
+  occurredAt              DateTime @default(now()) @db.Timestamptz(6)
+  occurredOn              DateTime @db.Date
+  note                    String?
+  reversesContributionId  String?  @unique @db.Uuid
+  idempotencyKey          String?
+  version                 Int      @default(1)
+  createdAt               DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(6)
+
+  goal SavingsGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, goalId, occurredOn])
+  @@map("savings_contributions")
+}
+
+model Subscription {
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @db.Uuid
+  name               String
+  amount             Decimal   @db.Decimal(14, 2)
+  cycle              String    @default("monthly")
+  nextRenewal        DateTime  @db.Date
+  enabled            Boolean   @default(true)
+  reminderDaysBefore Int       @default(1)
+  archivedAt         DateTime? @db.Timestamptz(6)
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, enabled, nextRenewal])
+  @@map("subscriptions")
+}
+
+// ───────────────────────────── Habits ─────────────────────────────
+
+model Habit {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @db.Uuid
+  name                 String
+  unit                 String    @default("times")
+  target               Decimal   @default(1) @db.Decimal(12, 3)
+  schedule             Json
+  scheduleEffectiveFrom DateTime @db.Date
+  reminderTime         String?
+  archivedAt           DateTime? @db.Timestamptz(6)
+  version              Int       @default(1)
+  deletedAt            DateTime? @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(6)
+
+  versions HabitScheduleVersion[]
+  logs     HabitLog[]
+
+  @@index([userId, archivedAt])
+  @@map("habits")
+}
+
+model HabitScheduleVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  habitId        String   @db.Uuid
+  effectiveFrom  DateTime @db.Date
+  schedule       Json
+  target         Decimal  @db.Decimal(12, 3)
+  unit           String
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, effectiveFrom])
+  @@index([userId, habitId])
+  @@map("habit_schedule_versions")
+}
+
+model HabitLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  habitId    String   @db.Uuid
+  localDate  DateTime @db.Date
+  value      Decimal  @default(0) @db.Decimal(12, 3)
+  note       String?
+  recordedAt DateTime @default(now()) @db.Timestamptz(6)
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, localDate])
+  @@index([userId, localDate])
+  @@map("habit_logs")
+}
+
+// ───────────────────────────── Goals ─────────────────────────────
+
+model Goal {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  title       String
+  description String?   @db.Text
+  target      Decimal   @db.Decimal(14, 2)
+  unit        String    @default("units")
+  deadline    DateTime? @db.Date
+  status      String    @default("active")
+  version     Int       @default(1)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  milestones Milestone[]
+  logs       GoalLog[]
+
+  @@index([userId, status])
+  @@map("goals")
+}
+
+model Milestone {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  goalId      String    @db.Uuid
+  title       String
+  dueDate     DateTime? @db.Date
+  status      String    @default("pending")
+  completedAt DateTime? @db.Timestamptz(6)
+  position    Int       @default(0)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([userId, goalId, position])
+  @@map("milestones")
+}
+
+model GoalLog {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  goalId         String    @db.Uuid
+  delta          Decimal   @db.Decimal(14, 2)
+  occurredOn     DateTime  @db.Date
+  note           String?
+  idempotencyKey String?
+  version        Int       @default(1)
+  deletedAt      DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, goalId, occurredOn])
+  @@map("goal_logs")
+}
+
+// ───────────────────────────── Learning ─────────────────────────────
+
+model Skill {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  name           String
+  normalizedName String
+  level          Int       @default(1)
+  target         Int       @default(5)
+  archivedAt     DateTime? @db.Timestamptz(6)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  roadmapItems RoadmapItem[]
+  logs         LearningLog[]
+
+  @@unique([userId, normalizedName])
+  @@index([userId, archivedAt])
+  @@map("skills")
+}
+
+model RoadmapItem {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  skillId      String?   @db.Uuid
+  title        String
+  description  String?   @db.Text
+  resourceUrl  String?
+  position     Int       @default(0)
+  status       String    @default("pending")
+  completedAt  DateTime? @db.Timestamptz(6)
+  version      Int       @default(1)
+  deletedAt    DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  skill Skill? @relation(fields: [skillId], references: [id], onDelete: SetNull)
+  logs  LearningLog[]
+
+  @@index([userId, skillId, position])
+  @@map("roadmap_items")
+}
+
+model LearningLog {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  skillId       String?   @db.Uuid
+  roadmapItemId String?   @db.Uuid
+  minutes       Int
+  occurredOn    DateTime  @db.Date
+  notes         String?   @db.Text
+  version       Int       @default(1)
+  deletedAt     DateTime? @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  skill       Skill?       @relation(fields: [skillId], references: [id], onDelete: SetNull)
+  roadmapItem RoadmapItem? @relation(fields: [roadmapItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredOn])
+  @@index([userId, skillId, occurredOn])
+  @@map("learning_logs")
+}
+
+// ───────────────────────────── Second Brain ─────────────────────────────
+
+model Note {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  title     String
+  body      String    @default("") @db.Text
+  tags      String[]  @default([])
+  pinned    Boolean   @default(false)
+  version   Int       @default(1)
+  deletedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, pinned, updatedAt])
+  @@map("notes")
+}
+
+model Bookmark {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  url       String    @db.Text
+  title     String
+  tags      String[]  @default([])
+  version   Int       @default(1)
+  deletedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, updatedAt])
+  @@map("bookmarks")
+}
+
+model Snippet {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  title     String
+  language  String    @default("text")
+  code      String    @db.Text
+  tags      String[]  @default([])
+  version   Int       @default(1)
+  deletedAt DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, updatedAt])
+  @@map("snippets")
+}
+
+// ───────────────────────────── Digital vault ─────────────────────────────
+
+model DocumentCategory {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  name           String
+  normalizedName String
+  archivedAt     DateTime? @db.Timestamptz(6)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  documents Document[]
+
+  @@unique([userId, normalizedName])
+  @@map("document_categories")
+}
+
+model Document {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  categoryId String?   @db.Uuid
+  name       String
+  objectKey  String    @unique
+  mime       String
+  sizeBytes  Int
+  scanStatus String    @default("pending")
+  expiryDate DateTime? @db.Date
+  version    Int       @default(1)
+  deletedAt  DateTime? @db.Timestamptz(6)
+  uploadedAt DateTime  @default(now()) @db.Timestamptz(6)
+  scannedAt  DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(6)
+
+  category DocumentCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, scanStatus])
+  @@map("documents")
+}
+
+// ───────────────────────────── AI assistant ─────────────────────────────
+
+model AiPreference {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @unique @db.Uuid
+  consent              Boolean  @default(false)
+  consentAt            DateTime? @db.Timestamptz(6)
+  scopes               String[] @default([])
+  historyRetentionDays Int      @default(30)
+  version              Int      @default(1)
+  createdAt            DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("ai_preferences")
+}
+
+model AiConversation {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  title         String    @default("New conversation")
+  lastMessageAt DateTime? @db.Timestamptz(6)
+  version       Int       @default(1)
+  deletedAt     DateTime? @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  messages AiMessage[]
+  actions  AiAction[]
+
+  @@index([userId, lastMessageAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  conversationId String   @db.Uuid
+  role           String
+  content        String   @db.Text
+  sourceIds      Json?
+  status         String   @default("completed")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+model AiAction {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  conversationId String    @db.Uuid
+  messageId      String?   @db.Uuid
+  actionType     String
+  payload        Json
+  status         String    @default("proposed")
+  expiresAt      DateTime  @db.Timestamptz(6)
+  confirmedAt    DateTime? @db.Timestamptz(6)
+  executedAt     DateTime? @db.Timestamptz(6)
+  result         Json?
+  idempotencyKey String?   @unique
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, expiresAt])
+  @@map("ai_actions")
+}
+
+// ───────────────────────────── Achievements ─────────────────────────────
+
+model Badge {
+  id              String   @id @default(uuid()) @db.Uuid
+  key             String   @unique
+  name            String
+  description     String
+  criteria        Json
+  criteriaVersion Int      @default(1)
+  icon            String   @default("ribbon-outline")
+  accent          String   @default("yellow")
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+
+  achievements Achievement[]
+
+  @@map("badges")
+}
+
+model Achievement {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  badgeId      String    @db.Uuid
+  earnedAt     DateTime  @default(now()) @db.Timestamptz(6)
+  eventKey     String
+  celebratedAt DateTime? @db.Timestamptz(6)
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventKey])
+  @@index([userId, earnedAt])
+  @@map("achievements")
+}
+
+// ───────────────────────────── Reminders & operations ─────────────────────────────
+
+model Reminder {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  title       String
+  scheduledAt DateTime  @db.Timestamptz(6)
+  timezone    String    @default("Asia/Kolkata")
+  recurrence  Json?
+  enabled     Boolean   @default(true)
+  targetType  String?
+  targetId    String?   @db.Uuid
+  version     Int       @default(1)
+  deletedAt   DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, enabled, scheduledAt])
+  @@map("reminders")
+}
+
+model Notification {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  type       String
+  title      String
+  body       String
+  data       Json?
+  targetType String?
+  targetId   String?   @db.Uuid
+  readAt     DateTime? @db.Timestamptz(6)
+  version    Int       @default(1)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model Job {
+  id         String    @id @default(uuid()) @db.Uuid
+  type       String
+  runAt      DateTime  @default(now()) @db.Timestamptz(6)
+  attempts   Int       @default(0)
+  maxAttempts Int      @default(5)
+  status     String    @default("queued")
+  dedupeKey  String?   @unique
+  payload    Json
+  lockedAt   DateTime? @db.Timestamptz(6)
+  lastError  String?   @db.Text
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([status, runAt])
+  @@map("jobs")
+}
+
+model Export {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  type        String    @default("full")
+  filters     Json?
+  status      String    @default("queued")
+  objectKey   String?
+  errorCode   String?
+  requestedAt DateTime  @default(now()) @db.Timestamptz(6)
+  startedAt   DateTime? @db.Timestamptz(6)
+  completedAt DateTime? @db.Timestamptz(6)
+  expiresAt   DateTime? @db.Timestamptz(6)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@map("exports")
+}
+
+model Feedback {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  category      String
+  message       String   @db.Text
+  contactEmail  String?
+  attachmentKey String?
+  ticketRef     String   @unique
+  status        String   @default("new")
+  appVersion    String?
+  platform      String?
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@map("feedback")
+}
+
+model MutationKey {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  key          String
+  requestHash  String
+  method       String
+  path         String
+  statusCode   Int
+  responseBody Json
+  resourceId   String?  @db.Uuid
+  expiresAt    DateTime @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([userId, key])
+  @@index([expiresAt])
+  @@map("mutation_keys")
+}
+
+// ───────────────────────────── Together ─────────────────────────────
+
+model ReferralCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @unique @db.Uuid
+  code      String    @unique
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt DateTime? @db.Timestamptz(6)
+
+  @@map("referral_codes")
+}
+
+model Referral {
+  id         String    @id @default(uuid()) @db.Uuid
+  inviterId  String    @db.Uuid
+  inviteeId  String    @unique @db.Uuid
+  code       String
+  status     String    @default("pending")
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  acceptedAt DateTime? @db.Timestamptz(6)
+  version    Int       @default(1)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([inviterId, status])
+  @@map("referrals")
+}
+
+model FriendRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  senderId    String    @db.Uuid
+  recipientId String    @db.Uuid
+  status      String    @default("pending")
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  respondedAt DateTime? @db.Timestamptz(6)
+  expiresAt   DateTime? @db.Timestamptz(6)
+  version     Int       @default(1)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([recipientId, status])
+  @@index([senderId, status])
+  @@map("friend_requests")
+}
+
+model Friendship {
+  id          String    @id @default(uuid()) @db.Uuid
+  userLowId   String    @db.Uuid
+  userHighId  String    @db.Uuid
+  status      String    @default("active")
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  endedAt     DateTime? @db.Timestamptz(6)
+  version     Int       @default(1)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@unique([userLowId, userHighId])
+  @@map("friendships")
+}
+
+model Block {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Space {
+  id          String    @id @default(uuid()) @db.Uuid
+  ownerId     String    @db.Uuid
+  title       String
+  pairKey     String?   @unique
+  preferences Json?
+  version     Int       @default(1)
+  archivedAt  DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  members SpaceMember[]
+
+  @@map("spaces")
+}
+
+model SpaceMember {
+  id        String    @id @default(uuid()) @db.Uuid
+  spaceId   String    @db.Uuid
+  userId    String    @db.Uuid
+  role      String    @default("member")
+  status    String    @default("active")
+  muted     Boolean   @default(false)
+  joinedAt  DateTime  @default(now()) @db.Timestamptz(6)
+  leftAt    DateTime? @db.Timestamptz(6)
+  version   Int       @default(1)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId])
+  @@index([userId, status])
+  @@map("space_members")
+}
+
+model SharedGoal {
+  id         String    @id @default(uuid()) @db.Uuid
+  spaceId    String    @db.Uuid
+  createdBy  String    @db.Uuid
+  title      String
+  target     Decimal   @db.Decimal(14, 2)
+  unit       String    @default("units")
+  dueAt      DateTime? @db.Timestamptz(6)
+  status     String    @default("pending_agreement")
+  agreedAt   DateTime? @db.Timestamptz(6)
+  agreedBy   String?   @db.Uuid
+  version    Int       @default(1)
+  archivedAt DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(6)
+
+  contributions GoalContribution[]
+
+  @@index([spaceId, status])
+  @@map("shared_goals")
+}
+
+model GoalContribution {
+  id             String   @id @default(uuid()) @db.Uuid
+  goalId         String   @db.Uuid
+  userId         String   @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  note           String?
+  idempotencyKey String
+  occurredOn     DateTime @db.Date
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  goal SharedGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@unique([goalId, userId, idempotencyKey])
+  @@index([userId, goalId])
+  @@map("goal_contributions")
+}
+
+model SharedTask {
+  id                   String    @id @default(uuid()) @db.Uuid
+  spaceId              String    @db.Uuid
+  createdBy            String    @db.Uuid
+  title                String
+  assigneeId           String?   @db.Uuid
+  assignmentStatus     String    @default("none")
+  assignmentRespondedAt DateTime? @db.Timestamptz(6)
+  dueAt                DateTime? @db.Timestamptz(6)
+  status               String    @default("open")
+  completedAt          DateTime? @db.Timestamptz(6)
+  completedBy          String?   @db.Uuid
+  version              Int       @default(1)
+  deletedAt            DateTime? @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([spaceId, status])
+  @@map("shared_tasks")
+}
+
+model SharedHabit {
+  id          String    @id @default(uuid()) @db.Uuid
+  spaceId     String    @db.Uuid
+  createdBy   String    @db.Uuid
+  title       String
+  schedule    Json
+  timezone    String    @default("Asia/Kolkata")
+  version     Int       @default(1)
+  archivedAt  DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  members SharedHabitMember[]
+  logs    SharedHabitLog[]
+
+  @@index([spaceId])
+  @@map("shared_habits")
+}
+
+model SharedHabitMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  habitId     String    @db.Uuid
+  userId      String    @db.Uuid
+  optedInAt   DateTime? @db.Timestamptz(6)
+  optedOutAt  DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  habit SharedHabit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, userId])
+  @@map("shared_habit_members")
+}
+
+model SharedHabitLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  habitId    String   @db.Uuid
+  userId     String   @db.Uuid
+  localDate  DateTime @db.Date
+  completed  Boolean  @default(true)
+  recordedAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  habit SharedHabit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, userId, localDate])
+  @@index([userId, localDate])
+  @@map("shared_habit_logs")
+}
+
+model SharedReminder {
+  id          String    @id @default(uuid()) @db.Uuid
+  spaceId     String    @db.Uuid
+  createdBy   String    @db.Uuid
+  title       String
+  scheduledAt DateTime  @db.Timestamptz(6)
+  timezone    String    @default("Asia/Kolkata")
+  recurrence  Json?
+  version     Int       @default(1)
+  cancelledAt DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  recipients ReminderRecipient[]
+
+  @@index([spaceId, scheduledAt])
+  @@map("shared_reminders")
+}
+
+model ReminderRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  reminderId     String    @db.Uuid
+  userId         String    @db.Uuid
+  consent        String    @default("pending")
+  deliveryStatus String?
+  respondedAt    DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  reminder SharedReminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+
+  @@unique([reminderId, userId])
+  @@index([userId, consent])
+  @@map("reminder_recipients")
+}
+
+model SharedActivity {
+  id           String   @id @default(uuid()) @db.Uuid
+  spaceId      String   @db.Uuid
+  actorId      String   @db.Uuid
+  eventType    String
+  resourceType String
+  resourceId   String?  @db.Uuid
+  metadata     Json?
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  reactions Reaction[]
+
+  @@index([spaceId, createdAt])
+  @@map("shared_activity")
+}
+
+model Reaction {
+  id         String   @id @default(uuid()) @db.Uuid
+  activityId String   @db.Uuid
+  actorId    String   @db.Uuid
+  type       String
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  activity SharedActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, actorId, type])
+  @@map("reactions")
+}
+
+model Report {
+  id           String    @id @default(uuid()) @db.Uuid
+  reporterId   String    @db.Uuid
+  subjectId    String    @db.Uuid
+  reason       String
+  details      String    @db.Text
+  resourceType String?
+  resourceId   String?   @db.Uuid
+  status       String    @default("open")
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  resolvedAt   DateTime? @db.Timestamptz(6)
+  version      Int       @default(1)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([subjectId, status])
+  @@map("reports")
+}

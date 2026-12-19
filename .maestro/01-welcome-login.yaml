@@ -1,0 +1,10 @@
+appId: com.lifepilot.app
+---
+- launchApp
+- assertVisible: "LifePilot"
+- assertVisible: "Get started"
+- tapOn: "Get started"
+- assertVisible: "Create your account"
+- assertVisible: "Your name"
+- assertVisible: "Email"
+- assertVisible: "Create account"

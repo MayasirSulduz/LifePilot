@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
 import { rawRequest, setAuthToken, ApiError } from './api';
 import { getSecret, setSecret } from './storage';
 import { create } from 'zustand';
@@ -6,7 +7,10 @@ import { create } from 'zustand';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseKey);
-export const supabase: SupabaseClient | null = supabaseConfigured ? createClient(supabaseUrl!, supabaseKey!, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } }) : null;
+const isWebServer = Platform.OS === 'web' && typeof window === 'undefined';
+export const supabase: SupabaseClient | null = supabaseConfigured && !isWebServer
+  ? createClient(supabaseUrl!, supabaseKey!, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } })
+  : null;
 
 export interface StoredAuth { token: string; userId: string; name: string | null; email: string | null; mode: 'dev' | 'supabase'; }
 interface AuthState {
@@ -91,7 +95,7 @@ export async function sendPasswordReset(email: string): Promise<void> {
 
 export async function verifyEmailCode(email: string, token: string): Promise<StoredAuth> {
   if (!supabase) return devLogin({ name: email.split('@')[0] || 'Pilot', email });
-  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
+  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'signup' });
   if (error || !data.session) throw new ApiError(400, 'INVALID_CODE', error?.message ?? 'Invalid verification code.');
   return finishAuth(data.session.access_token, 'supabase', { email });
 }

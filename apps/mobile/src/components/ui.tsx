@@ -1,4 +1,4 @@
-import React, { type ReactNode } from 'react';
+import React, { createContext, useContext, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   type TextInputProps,
   type TextProps,
   View,
@@ -24,6 +25,7 @@ import { useTheme, fonts, radii, spacing, accentFor } from '../lib/theme';
 import { useAppStore } from '../state/app';
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
+const ScreenDensityContext = createContext<'comfortable' | 'compact'>('comfortable');
 
 // ─── Text ────────────────────────────────────────────────────────────────
 export function T({
@@ -63,15 +65,25 @@ function useScale() {
 
 // ─── Screen ──────────────────────────────────────────────────────────────
 export function Screen({
-  children, scroll = true, padded = true, bg, refreshControl, contentStyle, footer, keyboard = true,
+  children, scroll = true, padded = true, bg, refreshControl, contentStyle, footer, keyboard = true, density = 'comfortable',
 }: {
   children: ReactNode; scroll?: boolean; padded?: boolean; bg?: string; refreshControl?: React.ReactElement<any>;
-  contentStyle?: StyleProp<ViewStyle>; footer?: ReactNode; keyboard?: boolean;
+  contentStyle?: StyleProp<ViewStyle>; footer?: ReactNode; keyboard?: boolean; density?: 'comfortable' | 'compact';
 }) {
   const { c } = useTheme();
+  const { width } = useWindowDimensions();
+  const horizontalPadding = density === 'compact' || width < 360 ? spacing.md : spacing.lg;
+  const contentGap = density === 'compact' ? spacing.md : spacing.lg;
+  const responsiveContent: ViewStyle = {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+    paddingHorizontal: padded ? horizontalPadding : 0,
+  };
   const inner = scroll ? (
     <ScrollView
-      contentContainerStyle={[{ padding: padded ? spacing.lg : 0, paddingBottom: 120, gap: spacing.lg }, contentStyle]}
+      style={{ flex: 1 }}
+      contentContainerStyle={[responsiveContent, { paddingTop: padded ? spacing.lg : 0, paddingBottom: 120, gap: contentGap }, contentStyle]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       refreshControl={refreshControl}
@@ -79,14 +91,16 @@ export function Screen({
       {children}
     </ScrollView>
   ) : (
-    <View style={[{ flex: 1, padding: padded ? spacing.lg : 0 }, contentStyle]}>{children}</View>
+    <View style={[{ flex: 1 }, responsiveContent, { paddingVertical: padded ? spacing.lg : 0 }, contentStyle]}>{children}</View>
   );
   const body = keyboard && Platform.OS === 'ios' ? <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">{inner}</KeyboardAvoidingView> : inner;
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: bg ?? c.paper }}>
-      {body}
-      {footer}
-    </SafeAreaView>
+    <ScreenDensityContext.Provider value={density}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: bg ?? c.paper }}>
+        {body}
+        {footer}
+      </SafeAreaView>
+    </ScreenDensityContext.Provider>
   );
 }
 
@@ -121,9 +135,10 @@ export function Card({ children, style, onPress, accent, padded = true, flat = f
   children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; accent?: 'coral' | 'cyan' | 'green' | 'blue' | 'yellow' | 'primary'; padded?: boolean; flat?: boolean;
 }) {
   const { c, shadow, shadowSm } = useTheme();
+  const density = useContext(ScreenDensityContext);
   const base: ViewStyle = {
     backgroundColor: c.cream, borderRadius: radii.card, borderWidth: 2, borderColor: c.line,
-    padding: padded ? spacing.lg : 0, ...(flat ? shadowSm(2) : shadow(4)),
+    padding: padded ? density === 'compact' ? spacing.md : spacing.lg : 0, ...(flat ? shadowSm(2) : shadow(density === 'compact' ? 3 : 4)),
     overflow: 'visible',
   };
   const accentBar = accent ? <View style={{ position: 'absolute', top: 0, left: 0, bottom: 0, width: 6, backgroundColor: accentFor(c, accent), borderTopLeftRadius: 8, borderBottomLeftRadius: 8 }} /> : null;

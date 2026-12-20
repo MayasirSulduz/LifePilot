@@ -75,12 +75,12 @@ export function TasksScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <Screen refreshControl={<RefreshControl refreshing={tasks.isRefetching} onRefresh={() => void tasks.refetch()} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
+      <Screen density="compact" refreshControl={<RefreshControl refreshing={tasks.isRefetching} onRefresh={() => void tasks.refetch()} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
         <Row justify="space-between" align="flex-end" style={{ paddingTop: spacing.sm }}>
           <View><T variant="title">Tasks</T><T variant="small" color={c.inkMuted}>{counts.all} open · {counts.completed} done</T></View>
           <Row gap={spacing.sm}>
             <Pressable onPress={() => router.push('/calendar')} accessibilityLabel="Open calendar" style={{ width: 46, height: 46, borderRadius: 10, borderWidth: 2, borderColor: c.line, backgroundColor: c.cream, alignItems: 'center', justifyContent: 'center', ...shadowSm(2) }}><Ionicons name="calendar-outline" size={21} color={c.ink} /></Pressable>
-            <Pressable onPress={() => router.push('/tasks/completed')} accessibilityLabel="Completed tasks" style={{ width: 46, height: 46, borderRadius: 10, borderWidth: 2, borderColor: c.line, backgroundColor: c.cream, alignItems: 'center', justifyContent: 'center', ...shadowSm(2) }}><Ionicons name="archive-outline" size={21} color={c.ink} /></Pressable>
+            <Button title="Add task" icon="add" size="sm" full={false} onPress={() => router.push('/tasks/new')} />
           </Row>
         </Row>
         <SearchBar value={search} onChange={setSearch} placeholder="Search tasks…" />

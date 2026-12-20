@@ -59,10 +59,12 @@ export function HomeScreen() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const budgetPct = d.finance.budgetTotal > 0 ? (d.finance.budgetSpent / d.finance.budgetTotal) * 100 : 0;
+  const currentStreak = Math.max(0, ...d.habits.items.map((habit: any) => habit.currentStreak ?? 0));
 
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
       <Screen
+        density="compact"
         refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} tintColor={c.ink} />}
         contentStyle={{ paddingBottom: 130 }}
       >
@@ -72,8 +74,8 @@ export function HomeScreen() {
               <T weight="bold" size={18}>{initials(d.greetingName || name)}</T>
             </Pressable>
             <View style={{ flex: 1 }}>
-              <T variant="caption" color={c.inkSoft}>{greeting}, {formatDate(date, 'day')}</T>
-              <T variant="section" numberOfLines={1}>{d.greetingName || name || 'Pilot'}</T>
+              <T variant="caption" color={c.inkSoft}>{greeting}, {d.greetingName || name || 'Pilot'} · {formatDate(date, 'day')}</T>
+              <T variant="section" numberOfLines={1}>LifePilot</T>
             </View>
           </Row>
           <Row gap={spacing.sm}>
@@ -84,6 +86,19 @@ export function HomeScreen() {
             </Pressable>
           </Row>
         </Row>
+
+        <Card accent="coral" style={{ backgroundColor: c.cream, paddingVertical: spacing.md }}>
+          <Row justify="space-between" align="center" gap={spacing.md}>
+            <View style={{ flex: 1 }}>
+              <T variant="label" color={c.inkMuted}>DAILY STREAK</T>
+              <T variant="section" size={26}>{currentStreak > 0 ? `${currentStreak} Day Streak!` : 'Start a streak today'}</T>
+              <T variant="caption" color={c.inkMuted}>Small, steady wins count.</T>
+            </View>
+            <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: c.primary, borderWidth: 2, borderColor: c.line, alignItems: 'center', justifyContent: 'center', ...shadowSm(2) }}>
+              <Ionicons name="trophy-outline" size={25} color={c.ink} />
+            </View>
+          </Row>
+        </Card>
 
         {d.pendingCelebration ? (
           <Card accent="cyan" onPress={() => router.push(`/celebrate/${d.pendingCelebration.id}`)} style={{ backgroundColor: c.cyan }}>
@@ -129,7 +144,7 @@ export function HomeScreen() {
 
         {/* Daily mission / briefing */}
         {d.dailyMission ? (
-          <Card accent="primary" style={{ backgroundColor: c.primary, gap: spacing.sm }}>
+          <Card accent="primary" style={{ backgroundColor: c.cream, gap: spacing.sm, paddingVertical: spacing.md }}>
             <Row justify="space-between"><T variant="label">TODAY'S MISSION</T><Badge label={String(d.dailyMission.priority).toUpperCase()} tone={d.dailyMission.priority === 'urgent' || d.dailyMission.priority === 'high' ? 'coral' : 'neutral'} /></Row>
             <T variant="section">{d.dailyMission.title}</T>
             <Row gap={spacing.sm} wrap>
@@ -137,9 +152,7 @@ export function HomeScreen() {
               <Pressable onPress={() => router.push(`/tasks/${d.dailyMission.taskId}`)} style={{ minHeight: 42, paddingHorizontal: 14, borderRadius: radii.button, borderWidth: 2, borderColor: c.line, backgroundColor: c.cream, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, ...shadowSm(2) }}>
                 <Ionicons name="open-outline" size={16} color={c.ink} /><T weight="bold" size={14}>View task</T>
               </Pressable>
-              <Pressable onPress={() => router.push('/focus')} style={{ minHeight: 42, paddingHorizontal: 14, borderRadius: radii.button, borderWidth: 2, borderColor: c.line, backgroundColor: c.ink, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="timer-outline" size={16} color={c.primary} /><T weight="bold" size={14} color={c.primary}>Start focus</T>
-              </Pressable>
+              <Button title="Start day" icon="arrow-forward" size="sm" full={false} onPress={() => router.push('/briefing')} />
             </Row>
           </Card>
         ) : (
@@ -185,7 +198,7 @@ export function HomeScreen() {
         </Card>
 
         {/* Tasks */}
-        <SectionHeader title="Focus list" subtitle={`${d.tasks.overdue} overdue · ${d.tasks.today} due on this day`} actionLabel="All tasks" onAction={() => router.push('/tasks')} />
+        <SectionHeader title="Daily focus summary" subtitle={`${d.tasks.overdue} overdue · ${d.tasks.today} due on this day`} actionLabel="All tasks" onAction={() => router.push('/tasks')} />
         {d.tasks.priorities.length === 0 ? (
           <Card flat><Row gap={spacing.md}><Ionicons name="cafe-outline" size={26} color={c.inkSoft} /><View style={{ flex: 1 }}><T weight="semi">Nothing urgent on this day</T><T variant="caption" color={c.inkMuted}>Add a task or check upcoming ones in Calendar.</T></View></Row></Card>
         ) : (
@@ -531,6 +544,7 @@ export function MoreScreen() {
   const email = useAuthStore((s) => s.email);
   const signOut = useAuthStore((s) => s.signOut);
   const [busy, setBusy] = useState(false);
+  const [moduleSearch, setModuleSearch] = useState('');
   const session = useQuery({ queryKey: ['session'], queryFn: () => api.get<{ data: { profile: any; user: any } }>('/auth/session'), enabled: false });
   const profileName = session.data?.data.profile.displayName ?? name ?? 'Pilot';
   const sections: Array<{ title: string; items: Array<{ label: string; sub: string; icon: any; href: string; accent: 'primary' | 'coral' | 'cyan' | 'green' | 'blue' }> }> = [
@@ -558,10 +572,16 @@ export function MoreScreen() {
       { label: 'Send feedback', sub: 'Help shape LifePilot', icon: 'chatbubble-ellipses-outline', href: '/feedback', accent: 'green' },
     ] },
   ];
+  const visibleSections = sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => `${item.label} ${item.sub}`.toLowerCase().includes(moduleSearch.trim().toLowerCase())),
+    }))
+    .filter((section) => section.items.length > 0);
   const doSignOut = async () => { setBusy(true); try { await signOut(); router.replace('/welcome'); } finally { setBusy(false); } };
   return (
-    <Screen contentStyle={{ paddingBottom: 120 }}>
-      <View style={{ paddingTop: spacing.sm }}><T variant="title">More</T><T variant="small" color={c.inkMuted}>Everything else in your LifePilot</T></View>
+    <Screen density="compact" contentStyle={{ paddingBottom: 120 }}>
+      <View style={{ paddingTop: spacing.sm }}><T variant="title">More &amp; Settings</T><T variant="small" color={c.inkMuted}>Modules, preferences and support</T></View>
       <Card accent="primary" onPress={() => router.push('/profile')} style={{ backgroundColor: c.primary }}>
         <Row gap={spacing.md}>
           <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.cream, borderWidth: 2, borderColor: c.line, alignItems: 'center', justifyContent: 'center', ...shadowSm(2) }}><T weight="bold" size={20}>{initials(profileName)}</T></View>
@@ -569,7 +589,9 @@ export function MoreScreen() {
           <Ionicons name="chevron-forward" size={22} color={c.ink} />
         </Row>
       </Card>
-      {sections.map((sec) => (
+      <SearchBar value={moduleSearch} onChange={setModuleSearch} placeholder="Find a module or setting…" />
+      {visibleSections.length === 0 ? <EmptyState icon="search-outline" title="No matching modules" message="Try another name or keyword." accent="cyan" /> : null}
+      {visibleSections.map((sec) => (
         <View key={sec.title} style={{ gap: spacing.sm }}>
           <T variant="label" color={c.inkMuted} style={{ marginTop: spacing.xs }}>{sec.title.toUpperCase()}</T>
           <Card padded={false} style={{ paddingHorizontal: spacing.md }}>

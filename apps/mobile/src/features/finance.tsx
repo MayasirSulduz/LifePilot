@@ -49,7 +49,7 @@ export function MoneyScreen() {
   const expenseCats = (d?.categoryTotals ?? []).filter((x: any) => x.type === 'expense').sort((a: any, b: any) => b.total - a.total);
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <Screen refreshControl={<RefreshControl refreshing={summary.isRefetching} onRefresh={() => { void summary.refetch(); void savings.refetch(); }} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
+      <Screen density="compact" refreshControl={<RefreshControl refreshing={summary.isRefetching} onRefresh={() => { void summary.refetch(); void savings.refetch(); }} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
         <Row justify="space-between" align="flex-end" style={{ paddingTop: spacing.sm }}>
           <View><T variant="title">Money</T><T variant="small" color={c.inkMuted}>All amounts in Indian Rupees (₹)</T></View>
           <Badge label="INR only" tone="green" icon="cash-outline" />
@@ -61,27 +61,28 @@ export function MoneyScreen() {
         </Row>
         {summary.isLoading ? <LoadingView label="Counting your rupees…" /> : summary.isError ? <ErrorView message={errorMessage(summary.error)} onRetry={() => void summary.refetch()} /> : d ? (
           <>
-            <Card accent="primary" style={{ backgroundColor: c.primary, gap: spacing.md }}>
+            <Card accent="primary" style={{ backgroundColor: c.cream, gap: spacing.md, paddingVertical: spacing.md }}>
               <View>
                 <T variant="label" color={c.inkSoft}>{thisMonth ? 'BALANCE THIS MONTH' : `BALANCE · ${monthLabel(month).toUpperCase()}`}</T>
-                <T weight="bold" size={38} style={{ fontVariant: ['tabular-nums'] }}>{inr(d.balance)}</T>
+                <T weight="bold" size={32} style={{ fontVariant: ['tabular-nums'] }}>{inr(d.balance)}</T>
                 <T variant="caption" color={c.inkSoft}>Income minus expenses for the month</T>
               </View>
+              <View style={{ height: 1.5, backgroundColor: c.line, opacity: 0.14 }} />
               <Row gap={spacing.sm}>
-                <View style={{ flex: 1, backgroundColor: c.cream, borderWidth: 2, borderColor: c.line, borderRadius: radii.button, padding: spacing.md }}>
+                <View style={{ flex: 1 }}>
                   <Row gap={5}><Ionicons name="arrow-down-circle" size={16} color={c.green} /><T variant="caption" weight="bold" color={c.inkSoft}>INCOME</T></Row>
-                  <T weight="bold" size={19} style={{ marginTop: 2 }}>{inr(d.income)}</T>
+                  <T weight="bold" size={18} style={{ marginTop: 2 }}>{inr(d.income)}</T>
                 </View>
-                <View style={{ flex: 1, backgroundColor: c.cream, borderWidth: 2, borderColor: c.line, borderRadius: radii.button, padding: spacing.md }}>
+                <View style={{ flex: 1 }}>
                   <Row gap={5}><Ionicons name="arrow-up-circle" size={16} color={c.coral} /><T variant="caption" weight="bold" color={c.inkSoft}>EXPENSES</T></Row>
-                  <T weight="bold" size={19} style={{ marginTop: 2 }}>{inr(d.expenses)}</T>
+                  <T weight="bold" size={18} style={{ marginTop: 2 }}>{inr(d.expenses)}</T>
                 </View>
               </Row>
             </Card>
 
             <Row gap={spacing.sm}>
-              <Button title="Add expense" icon="remove-circle-outline" variant="coral" style={{ flex: 1 }} onPress={() => router.push('/transactions/expense')} />
-              <Button title="Add income" icon="add-circle-outline" variant="green" style={{ flex: 1 }} onPress={() => router.push('/transactions/income')} />
+              <Button title="Add expense" icon="remove-circle-outline" style={{ flex: 1 }} onPress={() => router.push('/transactions/expense')} />
+              <Button title="Add income" icon="add-circle-outline" variant="secondary" style={{ flex: 1 }} onPress={() => router.push('/transactions/income')} />
             </Row>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>

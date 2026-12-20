@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Pressable, Text, View, SafeAreaView } from 'react-native';
+import { Pressable, Text, View, SafeAreaView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, fonts } from '../../lib/theme';
 
@@ -15,8 +15,8 @@ const TABS: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap
 function RetroTabBar({ state, navigation }: any) {
   const { c, shadowSm } = useTheme();
   return (
-    <SafeAreaView style={{ backgroundColor: c.paper }}>
-      <View style={{ flexDirection: 'row', backgroundColor: c.cream, borderTopWidth: 2, borderColor: c.line, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8, gap: 6 }}>
+    <SafeAreaView style={{ backgroundColor: c.paper, paddingHorizontal: Platform.OS === 'web' ? 12 : 0, paddingBottom: Platform.OS === 'web' ? 8 : 0 }}>
+      <View style={{ width: '100%', maxWidth: Platform.OS === 'web' ? 760 : undefined, alignSelf: 'center', flexDirection: 'row', backgroundColor: c.cream, borderTopWidth: 2, borderWidth: Platform.OS === 'web' ? 2 : 0, borderColor: c.line, borderRadius: Platform.OS === 'web' ? 14 : 0, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8, gap: 6 }}>
         {state.routes.map((route: any, index: number) => {
           const meta = TABS[route.name] ?? { label: route.name, icon: 'ellipse-outline', activeIcon: 'ellipse' };
           const focused = state.index === index;

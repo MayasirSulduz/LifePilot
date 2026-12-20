@@ -46,7 +46,7 @@ export function HabitsScreen() {
   const bestStreak = habits.reduce((m, h) => Math.max(m, h.currentStreak ?? 0), 0);
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <Screen refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
+      <Screen density="compact" refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={c.ink} />} contentStyle={{ paddingBottom: 130 }}>
         <Row justify="space-between" align="flex-end" style={{ paddingTop: spacing.sm }}>
           <View><T variant="title">Habits</T><T variant="small" color={c.inkMuted}>{formatDate(today, 'long')}</T></View>
           <Row gap={spacing.sm}>
@@ -54,18 +54,18 @@ export function HabitsScreen() {
             <Pressable onPress={() => router.push('/habits/stats')} accessibilityLabel="Habit statistics" style={{ width: 46, height: 46, borderRadius: 10, borderWidth: 2, borderColor: c.line, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', ...shadowSm(2) }}><Ionicons name="bar-chart-outline" size={21} color={c.ink} /></Pressable>
           </Row>
         </Row>
-        <Card accent="primary" style={{ backgroundColor: c.primary, gap: spacing.md }}>
+        <Card accent="primary" style={{ backgroundColor: c.cream, gap: spacing.md, paddingVertical: spacing.md }}>
           <Row justify="space-between" align="center">
             <View style={{ flex: 1, gap: 2 }}>
-              <T variant="label" color={c.inkSoft}>TODAY'S ROUTINES</T>
-              <T variant="section" size={26}>{done} of {scheduled.length} done</T>
-              <T variant="small" color={c.inkSoft}>{scheduled.length === 0 ? 'Nothing scheduled — add a habit to begin.' : pct === 100 ? 'All scheduled habits complete. Lovely.' : bestStreak > 0 ? `Longest active streak: ${plural(bestStreak, 'day')}` : 'One small check-in starts a streak.'}</T>
+              <T variant="label" color={c.inkSoft}>YOUR BEST ACTIVE STREAK</T>
+              <T variant="section" size={26}>{bestStreak > 0 ? `${bestStreak} Day Streak!` : 'Start a streak today'}</T>
+              <T variant="small" color={c.inkSoft}>{scheduled.length === 0 ? 'Nothing scheduled — add a habit to begin.' : `${done} of ${scheduled.length} habits completed today.`}</T>
             </View>
             <View style={{ width: 82, height: 82, borderRadius: 41, borderWidth: 2, borderColor: c.line, backgroundColor: c.cream, alignItems: 'center', justifyContent: 'center', ...shadowSm(3) }}>
               <T weight="bold" size={24}>{pct}%</T><T variant="caption" color={c.inkMuted}>today</T>
             </View>
           </Row>
-          <ProgressBar value={pct} color={pct === 100 ? c.green : c.ink} height={14} />
+          <ProgressBar value={pct} color={pct === 100 ? c.green : c.primary} height={11} />
         </Card>
         {q.isLoading ? <LoadingView label="Loading habits…" /> : q.isError ? <ErrorView message={errorMessage(q.error)} onRetry={() => void q.refetch()} /> : habits.length === 0 ? (
           <EmptyState icon="flame-outline" title="Build your first habit" message="Start tiny: two litres of water, a ten-minute walk or five minutes of reading. Consistency beats intensity." actionLabel="Create a habit" onAction={() => router.push('/habits/new')} accent="coral" />

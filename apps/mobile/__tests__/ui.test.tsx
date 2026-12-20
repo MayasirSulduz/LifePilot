@@ -1,7 +1,7 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Badge, Button, ProgressBar, T } from '../src/components/ui';
+import { Badge, Button, ProgressBar, Screen, T } from '../src/components/ui';
 import { useAppStore } from '../src/state/app';
 
 describe('Retro Memphis UI primitives', () => {
@@ -20,6 +20,13 @@ describe('Retro Memphis UI primitives', () => {
     render(<><Badge label="Vault excluded" tone="green" /><ProgressBar value={140} showLabel /></>);
     expect(screen.getByText('Vault excluded')).toBeTruthy();
     expect(screen.getByText('100%')).toBeTruthy();
+  });
+
+  it('centers page content and caps its width for larger screens', () => {
+    const view = render(<Screen><T>Responsive content</T></Screen>);
+    const scrollView = view.UNSAFE_getByType(ScrollView);
+    const contentStyle = StyleSheet.flatten(scrollView.props.contentContainerStyle);
+    expect(contentStyle).toMatchObject({ width: '100%', maxWidth: 960, alignSelf: 'center' });
   });
 
   it('exposes an accessible button that calls onPress and blocks disabled presses', () => {

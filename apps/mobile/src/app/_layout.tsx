@@ -6,7 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFonts, JosefinSans_400Regular, JosefinSans_500Medium, JosefinSans_600SemiBold, JosefinSans_700Bold } from '@expo-google-fonts/josefin-sans';
 import * as SplashScreen from 'expo-splash-screen';
-import { useAuthStore } from '../lib/auth';
+import { handleSupabaseRedirect, useAuthStore } from '../lib/auth';
 import { api } from '../lib/api';
 import { flushQueue, subscribeQueue } from '../lib/offline';
 import { useAppStore } from '../state/app';
@@ -69,7 +69,7 @@ function AuthGate() {
     if (!hydrated) return;
     const atPublic = !first || PUBLIC_ROUTES.has(first);
     if (!token && !atPublic) router.replace('/welcome');
-    else if (token && (first === 'welcome' || first === 'login' || first === 'register' || first === 'forgot' || first === 'verify' || first === 'reset')) router.replace('/home');
+    else if (token && (first === 'welcome' || first === 'login' || first === 'register' || first === 'forgot' || first === 'verify')) router.replace('/home');
   }, [hydrated, token, first, router]);
   return null;
 }
@@ -87,6 +87,31 @@ export default function RootLayout() {
   const { c, dark } = useTheme();
 
   useEffect(() => { void hydrate(); }, [hydrate]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const callbackUrl = new URL(window.location.href);
+    const hashParams = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
+    const authParams = ['code', 'access_token', 'refresh_token', 'token_hash'];
+    if (!authParams.some((key) => callbackUrl.searchParams.has(key) || hashParams.has(key))) return;
+    let active = true;
+    void handleSupabaseRedirect(callbackUrl.href).then((flow) => {
+      if (!active || !flow) return;
+      const cleanUrl = new URL(window.location.href);
+      for (const key of [...authParams, 'type', 'expires_at', 'expires_in', 'token_type', 'provider_token', 'provider_refresh_token']) {
+        cleanUrl.searchParams.delete(key);
+        hashParams.delete(key);
+      }
+      cleanUrl.hash = '';
+      window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}`);
+      router.replace(flow === 'recovery' ? '/reset' : '/login');
+    }).catch((error: unknown) => {
+      if (active) {
+        console.warn('[auth] Supabase email callback failed:', error instanceof Error ? error.message : 'Unknown callback error');
+        router.replace('/login');
+      }
+    });
+    return () => { active = false; };
+  }, [router]);
   useEffect(() => { setSystemScheme(scheme === 'dark' ? 'dark' : 'light'); }, [scheme, setSystemScheme]);
   useEffect(() => { if (!token) resetPrefs(); }, [token, resetPrefs]);
   useEffect(() => {

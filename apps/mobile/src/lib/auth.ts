@@ -9,7 +9,18 @@ const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseKey);
 const isWebServer = Platform.OS === 'web' && typeof window === 'undefined';
 export const supabase: SupabaseClient | null = supabaseConfigured && !isWebServer
-  ? createClient(supabaseUrl!, supabaseKey!, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } })
+  ? createClient(supabaseUrl!, supabaseKey!, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        storage: {
+          getItem: (key) => getSecret(`supabase.${key}`),
+          setItem: (key, value) => setSecret(`supabase.${key}`, value),
+          removeItem: (key) => setSecret(`supabase.${key}`, null),
+        },
+      },
+    })
   : null;
 
 export interface StoredAuth { token: string; userId: string; name: string | null; email: string | null; mode: 'dev' | 'supabase'; }
@@ -43,10 +54,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (stored) {
       try {
         const session = JSON.parse(stored) as StoredAuth;
+        if (session.mode === 'dev' && supabaseConfigured) {
+          setAuthToken(null);
+          await setSecret('session', null);
+          set({ token: null, userId: null, name: null, email: null, mode: 'supabase', hydrated: true });
+          return;
+        }
         let token = session.token;
-        if (session.mode === 'supabase' && supabase) {
-          const { data } = await supabase.auth.getSession();
-          if (data.session) token = data.session.access_token;
+        if (session.mode === 'supabase') {
+          const { data, error } = supabase ? await supabase.auth.getSession() : { data: { session: null }, error: new Error('Supabase is unavailable') };
+          if (error || !data.session) {
+            setAuthToken(null);
+            await setSecret('session', null);
+            set({ token: null, userId: null, name: null, email: null, mode: 'supabase', hydrated: true });
+            return;
+          }
+          token = data.session.access_token;
         }
         setAuthToken(token);
         set({ token, userId: session.userId, name: session.name, email: session.email, mode: session.mode, hydrated: true });
@@ -89,8 +112,39 @@ export async function signUpWithEmail(name: string, email: string, password: str
 
 export async function sendPasswordReset(email: string): Promise<void> {
   if (!supabase) return;
-  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined'
+    ? `${window.location.origin}/reset`
+    : undefined;
+  const { error } = await supabase.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined);
   if (error) throw new ApiError(400, 'RESET_FAILED', error.message);
+}
+
+export async function handleSupabaseRedirect(url: string): Promise<'recovery' | 'signup' | null> {
+  if (!supabase) return null;
+  const parsed = new URL(url);
+  const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+  const type = hash.get('type') ?? parsed.searchParams.get('type');
+  const code = parsed.searchParams.get('code');
+  let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null;
+
+  if (code) {
+    const result = await supabase.auth.exchangeCodeForSession(code);
+    if (result.error || !result.data.session) throw new ApiError(400, 'AUTH_CALLBACK_FAILED', result.error?.message ?? 'Could not complete the email link.');
+    session = result.data.session;
+  } else {
+    const accessToken = hash.get('access_token') ?? parsed.searchParams.get('access_token');
+    const refreshToken = hash.get('refresh_token') ?? parsed.searchParams.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const result = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (result.error || !result.data.session) throw new ApiError(400, 'AUTH_CALLBACK_FAILED', result.error?.message ?? 'Could not complete the email link.');
+      session = result.data.session;
+    }
+  }
+
+  if (session) await finishAuth(session.access_token, 'supabase', { email: session.user.email });
+  if (type === 'recovery' || parsed.pathname.endsWith('/reset')) return 'recovery';
+  if (type === 'signup') return 'signup';
+  return null;
 }
 
 export async function verifyEmailCode(email: string, token: string): Promise<StoredAuth> {

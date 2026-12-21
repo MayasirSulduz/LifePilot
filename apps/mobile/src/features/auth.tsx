@@ -365,14 +365,15 @@ export function VerifyScreen() {
       <View style={{ paddingTop: spacing.lg }}><Pressable onPress={() => router.back()} style={{ width: 48, height: 48, justifyContent: 'center' }}><Ionicons name="arrow-back" size={24} color={c.ink} /></Pressable></View>
       <AuthHero compact />
       <T variant="title">Verify your email</T>
-      <T color={c.inkSoft}>We sent a verification code to your inbox. Enter it below to activate your account.</T>
+      <T color={c.inkSoft}>Open the confirmation link in your email, then return here to sign in. If your email contains a code, enter it below.</T>
       <Card style={{ gap: spacing.md }}>
         <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" icon="mail-outline" autoCapitalize="none" keyboardType="email-address" />
         <Input label="Verification code" value={code} onChangeText={setCode} placeholder="6-digit code" icon="key-outline" keyboardType="number-pad" maxLength={10} />
-        {resent ? <T variant="caption" color={c.green}>A fresh code is on its way.</T> : null}
+        {resent ? <T variant="caption" color={c.green}>A new confirmation email is on its way.</T> : null}
         <ErrorNote message={error} />
-        <Button title="Verify & continue" loading={loading} onPress={verify} />
-        <Button title="Resend code" variant="ghost" onPress={resend} />
+        <Button title="Verify code" loading={loading} onPress={verify} />
+        <Button title="Resend confirmation email" variant="ghost" onPress={resend} />
+        <Button title="I confirmed my email — sign in" variant="secondary" icon="log-in-outline" onPress={() => router.replace('/login')} />
       </Card>
     </Screen>
   );

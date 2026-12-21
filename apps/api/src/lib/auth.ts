@@ -54,6 +54,10 @@ export async function verifyAccessToken(token: string): Promise<AuthUser> {
     };
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    if (env.nodeEnv !== 'production') {
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'Unknown verification error';
+      console.warn(`[auth] Supabase access token verification failed: ${reason}`);
+    }
     throw unauthorized('The session is invalid or has expired.');
   }
 }

@@ -49,6 +49,7 @@ export interface RequestOptions {
   token?: string | null;
   signal?: AbortSignal;
   timeoutMs?: number;
+  authRetry?: boolean;
 }
 
 export async function rawRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -79,6 +80,25 @@ export async function rawRequest<T = unknown>(path: string, options: RequestOpti
     }
     if (!response.ok) {
       const err = (json as { error?: { code?: string; message?: string; fieldErrors?: Record<string, string[]>; details?: unknown } } | null)?.error;
+      if (response.status === 401 && token && !options.authRetry && !path.startsWith('http')) {
+        try {
+          const auth = await import('./auth');
+          if (auth.supabase) {
+            const { data } = await auth.supabase.auth.refreshSession();
+            const refreshedToken = data.session?.access_token;
+            if (refreshedToken) {
+              setAuthToken(refreshedToken);
+              const state = auth.useAuthStore.getState();
+              if (state.userId && state.mode === 'supabase') {
+                await state.setSession({ token: refreshedToken, userId: state.userId, name: state.name, email: state.email, mode: 'supabase' });
+              }
+              return await rawRequest<T>(path, { ...options, token: refreshedToken, authRetry: true });
+            }
+          }
+        } catch {
+          // Keep the original API authentication error if refresh or retry fails.
+        }
+      }
       throw new ApiError(response.status, err?.code ?? 'HTTP_ERROR', err?.message ?? `Request failed (${response.status})`, err?.fieldErrors, err?.details);
     }
     return json as T;

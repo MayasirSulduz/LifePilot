@@ -43,11 +43,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ token: session.token, userId: session.userId, name: session.name, email: session.email, mode: session.mode, hydrated: true });
   },
   signOut: async () => {
-    try { if (get().token) await rawRequest('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    const token = get().token;
+    if (token) {
+      try { await rawRequest('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    }
     if (supabase) { try { await supabase.auth.signOut(); } catch { /* ignore */ } }
     setAuthToken(null);
     await setSecret('session', null);
-    set({ token: null, userId: null, name: null, email: null });
+    await setSecret('supabase.access-token', null);
+    await setSecret('supabase.refresh-token', null);
+    set({ token: null, userId: null, name: null, email: null, mode: supabaseConfigured ? 'supabase' : 'dev', hydrated: true });
   },
   hydrate: async () => {
     const stored = await getSecret('session');
@@ -178,6 +183,14 @@ export async function freshReauthToken(): Promise<string | null> {
 
 export async function signInWithGoogle(): Promise<StoredAuth> {
   if (!supabase) throw new ApiError(400, 'NOT_CONFIGURED', 'Google sign-in needs Supabase OAuth configuration. Use email sign-in for local development.');
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const redirectTo = `${window.location.origin}/login`;
+    const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, skipBrowserRedirect: true } });
+    if (error || !data.url) throw new ApiError(400, 'OAUTH_FAILED', error?.message ?? 'Could not start Google sign-in.');
+    window.location.assign(data.url);
+    return new Promise(() => undefined);
+  }
+
   const redirectTo = process.env.EXPO_PUBLIC_OAUTH_REDIRECT_URL || 'lifepilot://auth/callback';
   const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, skipBrowserRedirect: true } });
   if (error || !data.url) throw new ApiError(400, 'OAUTH_FAILED', error?.message ?? 'Could not start Google sign-in.');

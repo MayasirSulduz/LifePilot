@@ -121,7 +121,7 @@ exportDownloadRouter.get(
 // ───────────────────────────── Delete account ─────────────────────────────
 
 const deleteAccountSchema = z.object({
-  confirmation: z.string().max(40).optional(),
+  confirmation: z.literal('DELETE'),
   reason: z.string().max(500).optional(),
 });
 

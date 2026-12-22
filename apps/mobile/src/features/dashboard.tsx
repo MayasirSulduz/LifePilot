@@ -545,6 +545,7 @@ export function MoreScreen() {
   const signOut = useAuthStore((s) => s.signOut);
   const [busy, setBusy] = useState(false);
   const [moduleSearch, setModuleSearch] = useState('');
+  const [signOutSheet, setSignOutSheet] = useState(false);
   const session = useQuery({ queryKey: ['session'], queryFn: () => api.get<{ data: { profile: any; user: any } }>('/auth/session'), enabled: false });
   const profileName = session.data?.data.profile.displayName ?? name ?? 'Pilot';
   const sections: Array<{ title: string; items: Array<{ label: string; sub: string; icon: any; href: string; accent: 'primary' | 'coral' | 'cyan' | 'green' | 'blue' }> }> = [
@@ -605,8 +606,22 @@ export function MoreScreen() {
           </Card>
         </View>
       ))}
-      <Button title="Sign out" variant="secondary" icon="log-out-outline" loading={busy} onPress={() => Alert.alert('Sign out?', 'You will need to sign in again to access your data.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => void doSignOut() }])} />
+      <Button title="Sign out" variant="secondary" icon="log-out-outline" loading={busy} onPress={() => setSignOutSheet(true)} />
       <T variant="caption" color={c.inkMuted} center>LifePilot v1.0 · Made for calm, capable days.</T>
+
+      {/* Sign out confirmation sheet */}
+      {signOutSheet ? (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: c.overlay, alignItems: 'center', justifyContent: 'center', padding: spacing.md }}>
+          <Card style={{ gap: spacing.md, width: '100%', maxWidth: 420 }}>
+            <T weight="bold" size={18}>Sign out</T>
+            <T variant="small" color={c.inkMuted}>You will need to sign in again to access your data.</T>
+            <Row gap={spacing.sm}>
+              <Button title="Cancel" variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => setSignOutSheet(false)} />
+              <Button title="Sign out" variant="danger" size="sm" style={{ flex: 1 }} loading={busy} onPress={() => void doSignOut()} />
+            </Row>
+          </Card>
+        </View>
+      ) : null}
     </Screen>
   );
 }

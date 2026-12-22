@@ -221,7 +221,7 @@ export function LoginScreen() {
   };
   const google = async () => {
     setGoogleLoading(true); setError(null);
-    try { await signInWithGoogle(); router.replace('/home'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
+    try { await signInWithGoogle(); router.replace('/personalize'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
   };
   return (
     <Screen>
@@ -259,6 +259,7 @@ export function RegisterScreen() {
   const [show, setShow] = useState(false);
   const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
@@ -281,6 +282,11 @@ export function RegisterScreen() {
       router.replace('/personalize');
     } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   };
+  const google = async () => {
+    if (!agree) { setError('Please accept the Terms and Privacy Policy to continue.'); return; }
+    setGoogleLoading(true); setError(null);
+    try { await signInWithGoogle(); router.replace('/personalize'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
+  };
   return (
     <Screen>
       <View style={{ paddingTop: spacing.lg }}><Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/welcome')} accessibilityRole="button" style={{ width: 48, height: 48, justifyContent: 'center' }}><Ionicons name="arrow-back" size={24} color={c.ink} /></Pressable></View>
@@ -299,6 +305,7 @@ export function RegisterScreen() {
         </Pressable>
         <ErrorNote message={error} />
         <Button title="Create account" icon="arrow-forward" loading={loading} onPress={submit} />
+        {supabaseConfigured ? <Button title="Continue with Google" variant="secondary" icon="logo-google" loading={googleLoading} onPress={google} /> : null}
       </Card>
       <Row justify="center" gap={6}>
         <T variant="small" color={c.inkSoft}>Already have an account?</T>

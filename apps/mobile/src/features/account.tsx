@@ -47,7 +47,10 @@ export function ProfileScreen() {
   const token = useAuthStore((s) => s.token); const userId = useAuthStore((s) => s.userId); const signOut = useAuthStore((s) => s.signOut);
   const p = q.data?.data;
   const doSignOut = async () => { await signOut(); qc.clear(); router.replace('/welcome'); };
-  const confirmSignOut = () => Alert.alert('Sign out?', 'Your local data stays on this device; you can sign back in any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: () => void doSignOut() }]);
+  const confirmSignOut = () => {
+    if (Platform.OS === 'web') { void doSignOut(); return; }
+    Alert.alert('Sign out?', 'Your local data stays on this device; you can sign back in any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: () => void doSignOut() }]);
+  };
   return (
     <Screen refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); void ach.refetch(); }} tintColor={c.ink} />}>
       <PageHeader title="My profile" subtitle="Your LifePilot identity" fallback="/more" right={<Pressable onPress={() => router.push('/profile/edit')} accessibilityLabel="Edit profile" style={{ width: 46, height: 46, borderRadius: 10, borderWidth: 2, borderColor: c.line, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', ...shadowSm(3) }}><Ionicons name="create-outline" size={21} color={c.ink} /></Pressable>} />
@@ -74,7 +77,7 @@ export function ProfileScreen() {
             <MenuRow icon="shield-checkmark-outline" title="Privacy policy" onPress={() => router.push('/legal/privacy')} last />
           </Card>
           {token && userId ? <Card accent="cyan"><Row gap={spacing.sm}><Ionicons name="phone-portrait-outline" size={19} color={c.inkSoft} /><T variant="caption" color={c.inkSoft} style={{ flex: 1 }}>{supabaseConfigured ? 'Signed in securely with Supabase Auth.' : 'Local development sign-in is active (AUTH_MODE=dev).'} Your vault stays private and is never sent to AI.</T></Row></Card> : null}
-          <Button title="Sign out" icon="log-out-outline" variant="secondary" onPress={confirmSignOut} />
+          <Button title="Sign out" icon="log-out-outline" variant="secondary" onPress={() => { if (Platform.OS === 'web') { void signOut(); } else { Alert.alert('Sign out?', 'You can sign back in any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: () => void signOut() }]); } }} />
           <Button title="Delete account" icon="trash-outline" variant="ghost" onPress={() => router.push('/settings/delete')} />
           <Button title="Help & support" icon="help-circle-outline" variant="secondary" onPress={() => router.push('/help')} />
         </>
@@ -158,7 +161,7 @@ export function SettingsScreen() {
         <MenuRow icon="trash-outline" title="Delete account" subtitle="Permanently remove your data after 30 days" destructive onPress={() => router.push('/settings/delete')} last />
       </Card>
       <Card accent="cyan"><Row gap={spacing.sm}><Ionicons name="information-circle-outline" size={20} color={c.inkSoft} /><T variant="caption" color={c.inkSoft} style={{ flex: 1 }}>LifePilot V1 is free, ad-free and INR-only. No subscriptions paid to LifePilot, no premium locks, and no selling your data.</T></Row></Card>
-      <Button title="Sign out" icon="log-out-outline" variant="secondary" onPress={() => Alert.alert('Sign out?', 'You can sign back in any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: () => void signOut() }])} />
+      <Button title="Sign out" icon="log-out-outline" variant="secondary" onPress={() => { if (Platform.OS === 'web') { void signOut(); } else { Alert.alert('Sign out?', 'You can sign back in any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: () => void signOut() }]); } }} />
     </Screen>
   );
 }
@@ -387,10 +390,22 @@ export function DeleteAccountScreen() {
     setBusy(true); setError(null);
     try {
       const fresh = await freshReauthToken();
-      await api.delete('/account', { body: { confirmation: 'DELETE', reason: reason.trim() || undefined }, headers: { 'X-Reauth': 'true' }, token: fresh ?? undefined });
+      if (!fresh) {
+        setError('Please sign in again, then retry account deletion.');
+        await useAuthStore.getState().signOut();
+        router.replace('/login');
+        return;
+      }
+      await api.delete('/account', { body: { confirmation: 'DELETE', reason: reason.trim() || undefined }, headers: { 'X-Reauth': 'true' }, token: fresh });
       setDone(true);
       await useAuthStore.getState().signOut(); qc.clear();
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof Error && 'code' in e && (e as { code?: string }).code === 'REAUTH_REQUIRED') {
+        setError('Please sign in again to confirm this sensitive action, then retry.');
+      } else {
+        setError(errorMessage(e));
+      }
+    } finally { setBusy(false); }
   };
   if (done) return (
     <Screen>
@@ -417,7 +432,7 @@ export function DeleteAccountScreen() {
         <Input label="Type DELETE to confirm" value={confirmation} onChangeText={setConfirmation} placeholder="DELETE" autoCapitalize="characters" autoCorrect={false} icon="warning-outline" required />
         <Input label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Help us understand what went wrong" multiline maxLength={500} />
         <ErrorNote message={error} />
-        <Button title="Delete my account permanently" icon="trash-outline" variant="danger" loading={busy} onPress={() => { if (confirmation.trim().toUpperCase() !== 'DELETE') { setError('Type DELETE exactly to confirm account deletion.'); return; } Alert.alert('Delete account?', 'Your account will be blocked now and all data permanently purged after 30 days.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: () => void del() }]); }} size="lg" />
+        <Button title="Delete my account permanently" icon="trash-outline" variant="danger" loading={busy} onPress={() => { if (confirmation.trim().toUpperCase() !== 'DELETE') { setError('Type DELETE exactly to confirm account deletion.'); return; } if (Platform.OS === 'web') { void del(); } else { Alert.alert('Delete account?', 'Your account will be blocked now and all data permanently purged after 30 days.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: () => void del() }]); } }} size="lg" />
         <Button title="Cancel" variant="secondary" onPress={() => router.back()} />
       </Card>
     </Screen>

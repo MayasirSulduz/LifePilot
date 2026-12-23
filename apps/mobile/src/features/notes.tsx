@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, View } from 'react-native';
+import { Alert } from '../lib/alert';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';

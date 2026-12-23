@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Platform, Pressable, RefreshControl, View } from 'react-native';
+import { Image, Platform, Pressable, RefreshControl, View } from 'react-native';
+import { Alert } from '../lib/alert';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';

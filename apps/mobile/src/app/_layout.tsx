@@ -19,7 +19,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 15_000, refetchOnWindowFocus: false }, mutations: { retry: 0 } },
 });
 
-const PUBLIC_ROUTES = new Set(['splash', 'welcome', 'onboarding', 'login', 'register', 'forgot', 'verify', 'reset']);
+const PUBLIC_ROUTES = new Set(['splash', 'welcome', 'onboarding', 'login', 'register', 'forgot', 'verify', 'reset', 'legal']);
 
 function SessionSync() {
   const token = useAuthStore((s) => s.token);

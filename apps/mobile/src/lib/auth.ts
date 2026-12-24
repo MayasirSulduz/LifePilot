@@ -85,18 +85,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 }));
 
-async function finishAuth(token: string, mode: 'dev' | 'supabase', fallback: { name?: string | null; email?: string | null } = {}) {
-  setAuthToken(token);
-  const session = await rawRequest<{ data: { profile: { displayName: string; userId: string }; user?: { email?: string | null } } }>('/auth/session');
-  const merged: StoredAuth = { token, userId: session.data.profile.userId, name: session.data.profile.displayName ?? fallback.name ?? null, email: fallback.email ?? null, mode };
-  await useAuthStore.getState().setSession(merged);
-  return merged;
-}
+// async function finishAuth(token: string, mode: 'dev' | 'supabase', fallback: { name?: string | null; email?: string | null } = {}) {
+//   setAuthToken(token);
+//   const session = await rawRequest<{ data: { profile: { displayName: string; userId: string }; user?: { email?: string | null } } }>('/auth/session');
+//   const merged: StoredAuth = { token, userId: session.data.profile.userId, name: session.data.profile.displayName ?? fallback.name ?? null, email: fallback.email ?? null, mode };
+//   await useAuthStore.getState().setSession(merged);
+//   return merged;
+// }
 
-export async function devLogin(input: { name: string; email?: string }): Promise<StoredAuth> {
-  const res = await rawRequest<{ data: { token: string; userId: string; name: string | null; email: string | null } }>('/auth/dev-login', { method: 'POST', body: { name: input.name.trim() || 'Pilot', email: input.email?.trim() || undefined }, token: null });
-  return finishAuth(res.data.token, 'dev', { name: res.data.name, email: res.data.email });
-}
+// export async function devLogin(input: { name: string; email?: string }): Promise<StoredAuth> {
+//   const res = await rawRequest<{ data: { token: string; userId: string; name: string | null; email: string | null } }>('/auth/dev-login', { method: 'POST', body: { name: input.name.trim() || 'Pilot', email: input.email?.trim() || undefined }, token: null });
+//   return finishAuth(res.data.token, 'dev', { name: res.data.name, email: res.data.email });
+// }
 
 export async function signInWithEmail(email: string, password: string): Promise<StoredAuth> {
   if (!supabase) return devLogin({ name: email.split('@')[0] || 'Pilot', email });

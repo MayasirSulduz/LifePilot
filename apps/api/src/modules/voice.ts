@@ -11,6 +11,16 @@ voiceRouter.use(requireAuth);
 type Intent = 'create_task' | 'complete_task' | 'create_expense' | 'log_habit' | 'update_goal' | 'create_reminder' | 'navigate' | 'unknown';
 
 const LOCAL_PROMPTS: Record<string, Partial<Record<Intent, string>>> = {
+  'en-IN': {
+    create_task: 'Shall I add this task?',
+    complete_task: 'Shall I mark this task complete?',
+    create_expense: 'Shall I save this expense?',
+    log_habit: 'Shall I log this habit?',
+    update_goal: 'Shall I add progress to this goal?',
+    create_reminder: 'Shall I set this reminder?',
+    navigate: 'Shall I open this screen?',
+    unknown: "I couldn't understand that command. Please try again.",
+  },
   'hi-IN': {
     create_task: 'क्या मैं यह कार्य जोड़ दूँ?',
     complete_task: 'क्या मैं इस कार्य को पूरा हुआ चिह्नित करूँ?',
@@ -236,7 +246,7 @@ voiceRouter.post(
     if (/\b(?:completed?|finish(?:ed)?|mark(?:ed)?|done|close[d]?|khatam)\b/i.test(transcript)) {
       const targetPart = transcript.replace(/^.*?\b(?:completed?|finish(?:ed)?|mark(?:ed)?|done|close[d]?|khatam)\b(?:\s+(?:task|the task|my task|kaam))?\s*/i, '').replace(/\b(?:as\s+)?(?:done|complete|completed|finished)\b/gi, '').trim();
       const tasks = await prisma.task.findMany({ where: { userId, deletedAt: null, status: 'open' }, orderBy: { createdAt: 'desc' } });
-      const matched = matchByTitle(tasks, targetPart) ?? (/\btasks?\b|\bkaam\b/i.test(transcript) && tasks.length === 1 ? tasks[0] : undefined);
+      const matched = matchByTitle(tasks, targetPart) ?? (targetPart.length === 0 && /\btasks?\b|\bkaam\b/i.test(transcript) && tasks.length === 1 ? tasks[0] : undefined);
       if (matched) {
         return finish({
           intent: 'complete_task',

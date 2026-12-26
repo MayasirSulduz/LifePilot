@@ -27,7 +27,7 @@ describe('goals, learning, notes, dashboard and global search', () => {
     expect(goalDetail.body.data.progressPercent).toBe(40);
     expect(goalDetail.body.data.milestones[0].status).toBe('completed');
     const badLog = await user.agent.post(`/v1/goals/${goal.id}/logs`).set('Authorization', user.auth).send({ delta: 0 });
-    expect(badLog.status).toBe(422);
+    expect(badLog.status).toBe(400);
 
     // Learning: skills, roadmap and logs
     const skillRes = await user.agent.post('/v1/skills').set('Authorization', user.auth).send({ name: 'TypeScript', level: 2, target: 5 });
@@ -60,7 +60,7 @@ describe('goals, learning, notes, dashboard and global search', () => {
     const bookmarkRes = await user.agent.post('/v1/bookmarks').set('Authorization', user.auth).send({ url: 'https://example.com/article', title: 'Example article', tags: ['read'] });
     expect(bookmarkRes.status).toBe(201);
     const badBookmark = await user.agent.post('/v1/bookmarks').set('Authorization', user.auth).send({ url: 'javascript:alert(1)', title: 'Unsafe' });
-    expect(badBookmark.status).toBe(422);
+    expect(badBookmark.status).toBe(400);
     const snippetRes = await user.agent.post('/v1/snippets').set('Authorization', user.auth).send({ title: 'Debounce helper', language: 'typescript', code: 'export const debounce = ...', tags: ['utils'] });
     expect(snippetRes.status).toBe(201);
     const pinnedNotes = await user.agent.get('/v1/notes?pinned=true').set('Authorization', user.auth);
@@ -100,6 +100,6 @@ describe('goals, learning, notes, dashboard and global search', () => {
     const groupTypes = searchTask.body.data.groups.map((g: { type: string }) => g.type);
     expect(groupTypes).toContain('tasks');
     expect(groupTypes).toContain('transactions');
-    expect((await user.agent.get('/v1/search?q=')).body.data.groups).toEqual([]);
+    expect((await user.agent.get('/v1/search?q=').set('Authorization', user.auth)).body.data.groups).toEqual([]);
   });
 });

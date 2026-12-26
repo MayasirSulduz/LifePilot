@@ -146,6 +146,9 @@ async function deliverSharedReminder(payload: { reminderId: string; scheduledAt:
     const tokens = await pushTokensFor(recipients.map((r) => r.userId), 'reminders');
     await sendExpoPush(tokens, `Shared reminder: ${reminder.title}`, 'A reminder from your Together space is due.', { sharedReminderId: reminder.id, screen: 'together' });
   }
+  // Do not finalize a one-off shared reminder while some recipients have not yet accepted or declined;
+  // pending recipients must still get a chance to respond before the occurrence is cancelled.
+  if (reminder.recipients.some((r) => r.consent === 'pending')) return;
   const next = nextReminderOccurrence(reminder.scheduledAt, reminder.recurrence as Recurrence | null, timezone);
   if (next) {
     await prisma.$transaction([

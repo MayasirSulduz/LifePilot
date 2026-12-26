@@ -28,6 +28,8 @@ export const env = {
   storageSigningSecret: process.env.STORAGE_SIGNING_SECRET ?? 'local-dev-secret-change-me',
   signedUrlTtlSeconds: int('SIGNED_URL_TTL_SECONDS', 60),
   openaiApiKey: process.env.OPENAI_API_KEY ?? '',
+  freellmApiKey: process.env.FREELLM_API_KEY ?? '',
+  freellmBaseUrl: process.env.FREELLM_BASE_URL ?? 'http://localhost:3001/v1',
   openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
   aiDailyRequestLimit: int('AI_DAILY_REQUEST_LIMIT', 30),
   aiMonthlyTokenLimit: int('AI_MONTHLY_TOKEN_LIMIT', 100_000),

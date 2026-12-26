@@ -207,22 +207,22 @@ export const learningLogUpdateSchema = learningLogCreateSchema.partial().extend(
 
 export const noteCreateSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  body: z.string().max(100000).default(''),
-  tags: z.array(z.string().trim().min(1).max(30)).max(20).default([]),
-  pinned: z.boolean().default(false),
+  body: z.string().max(100000).optional(),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
+  pinned: z.boolean().optional(),
 });
 export const noteUpdateSchema = noteCreateSchema.partial().extend({ expectedVersion: z.number().int().positive() });
 export const bookmarkCreateSchema = z.object({
   url: z.string().url().max(2000).refine((u) => /^https?:\/\//i.test(u), 'Only http/https URLs are allowed'),
   title: z.string().trim().min(1).max(200),
-  tags: z.array(z.string().trim().min(1).max(30)).max(20).default([]),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
 });
 export const bookmarkUpdateSchema = bookmarkCreateSchema.partial().extend({ expectedVersion: z.number().int().positive() });
 export const snippetCreateSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  language: z.string().trim().min(1).max(40).default('text'),
+  language: z.string().trim().min(1).max(40).optional(),
   code: z.string().max(50000),
-  tags: z.array(z.string().trim().min(1).max(30)).max(20).default([]),
+  tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
 });
 export const snippetUpdateSchema = snippetCreateSchema.partial().extend({ expectedVersion: z.number().int().positive() });
 

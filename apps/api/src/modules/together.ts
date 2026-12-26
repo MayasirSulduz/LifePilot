@@ -1058,7 +1058,7 @@ togetherRouter.post(
         await tx.reminderRecipient.create({ data: { reminderId: reminder.id, userId: m.userId, consent: m.userId === userId ? 'accepted' : 'pending', respondedAt: m.userId === userId ? new Date() : null } });
       }
       await logActivity(tx, member.spaceId, userId, 'shared_reminder_created', 'shared_reminder', reminder.id, { title: reminder.title });
-      await notifyMembers(tx, member.spaceId, userId, { type: 'shared_reminder', title: 'Shared reminder invitation', body: `“${reminder.title}” — accept or decline in Together.`, targetType: 'shared_reminder', targetId: reminder.id });
+      await notifyMembers(tx, member.spaceId, userId, { type: 'shared_reminder_invitation', title: 'Shared reminder invitation', body: `“${reminder.title}” — accept or decline in Together.`, targetType: 'shared_reminder', targetId: reminder.id });
       return reminder;
     });
     return dataResponse(res, await reminderRow(created), 201);
@@ -1087,6 +1087,18 @@ togetherRouter.patch(
         await tx.reminderRecipient.update({ where: { id: recipient.id }, data: { consent: body.action === 'accept' ? 'accepted' : 'declined', respondedAt: new Date() } });
         await logActivity(tx, reminder.spaceId, userId, body.action === 'accept' ? 'shared_reminder_accepted' : 'shared_reminder_declined', 'shared_reminder', reminder.id, { title: reminder.title });
         await notifyMembers(tx, reminder.spaceId, userId, { type: 'shared_reminder', title: body.action === 'accept' ? 'Shared reminder accepted' : 'Shared reminder declined', body: reminder.title, targetType: 'shared_reminder', targetId: reminder.id });
+        // If the reminder is already due, enqueue delivery for this recipient so they are notified even
+        // when the reminder was created and delivered to earlier recipients before they accepted.
+        if (body.action === 'accept' && reminder.scheduledAt <= new Date()) {
+          await tx.job.create({
+            data: {
+              type: 'deliver_shared_reminder',
+              runAt: new Date(),
+              dedupeKey: `shared_reminder_deliver:${reminder.id}:${userId}`,
+              payload: { reminderId: reminder.id, scheduledAt: reminder.scheduledAt.toISOString() },
+            },
+          });
+        }
       });
       return dataResponse(res, await reminderRow(reminder));
     }

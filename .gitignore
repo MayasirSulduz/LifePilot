@@ -20,3 +20,4 @@ apps/mobile/.expo/
 apps/mobile/dist-web/
 apps/api/storage/
 .turbo/
+..maestro/

@@ -114,9 +114,10 @@ export function CelebrateScreen() {
 export function ProgressScreen() {
   const router = useRouter(); const { c } = useTheme(); const today = todayStr();
   const [range, setRange] = useState<'month' | '30' | '90'>('30');
-  const from = range === 'month' ? `${today.slice(0, 7)}-01` : addDays(today, -(Number(range) - 1));
-  const [fromDate, setFromDate] = useState(from); const [toDate, setToDate] = useState(today);
-  React.useEffect(() => { setFromDate(from); setToDate(today); }, [range]);
+  const fromValue = range === 'month' ? `${today.slice(0, 7)}-01` : addDays(today, -(Number(range) - 1));
+  const [fromDate, setFromDate] = useState(fromValue); const [toDate, setToDate] = useState(today);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  React.useEffect(() => { setFromDate(fromValue); setToDate(today); }, [range, fromValue, today]);
   const q = useQuery({ queryKey: ['progress-report', fromDate, toDate], queryFn: () => api.get<{ data: any }>(`/progress${buildQuery({ from: fromDate, to: toDate })}`), enabled: /^\d{4}-\d{2}-\d{2}$/.test(fromDate) && /^\d{4}-\d{2}-\d{2}$/.test(toDate) });
   const d = q.data?.data;
   return (

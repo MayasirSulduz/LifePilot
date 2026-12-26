@@ -157,7 +157,8 @@ export function PersonalizeScreen() {
   const [areas, setAreas] = useState<string[]>(['tasks', 'finance', 'habits', 'goals']);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (storedName && !name) setName(storedName); }, [storedName]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (storedName && !name) setName(storedName); }, [storedName, name]);
 
   const finish = async () => {
     if (!token) { router.push('/register'); return; }

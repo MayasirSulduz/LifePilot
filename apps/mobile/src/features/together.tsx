@@ -153,7 +153,7 @@ export function SharedSpaceScreen() {
   const space = useSpace(String(id));
   const activity = useQuery({ queryKey: ['space-activity', id, 6], queryFn: () => api.get<{ data: any[] }>(`/spaces/${id}/activity?limit=6`), enabled: Boolean(id) });
   const s = space.data?.data;
-  const tiles: Array<{ label: string; sub: string; icon: any; href: string; accent: 'primary' | 'cyan' | 'green' | 'coral' | 'blue' | 'yellow'; count?: number }> = [
+  const tiles: { label: string; sub: string; icon: any; href: string; accent: 'primary' | 'cyan' | 'green' | 'coral' | 'blue' | 'yellow'; count?: number }[] = [
     { label: 'Shared goals', sub: 'Agree, contribute, celebrate', icon: 'trophy-outline', href: `/together/${id}/goals`, accent: 'primary', count: s?.counts?.goals },
     { label: 'Shared tasks', sub: 'Assign and complete together', icon: 'checkbox-outline', href: `/together/${id}/tasks`, accent: 'cyan', count: s?.counts?.tasks },
     { label: 'Shared habits', sub: 'Opt in and check in', icon: 'flame-outline', href: `/together/${id}/habits`, accent: 'coral', count: s?.counts?.habits },

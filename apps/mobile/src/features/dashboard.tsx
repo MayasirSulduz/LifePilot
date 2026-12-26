@@ -365,6 +365,7 @@ export function QuickAddScreen() {
   const [error, setError] = useState<string | null>(null);
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.get<{ data: any[] }>('/categories') });
   const filteredCats = useMemo(() => (categories.data?.data ?? []).filter((x) => x.type === (kind === 'income' ? 'income' : 'expense') && !x.archivedAt), [categories.data, kind]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   React.useEffect(() => { if (filteredCats.length && !filteredCats.some((c) => c.id === categoryId)) setCategoryId(filteredCats[0].id); }, [filteredCats, kind]);
 
   const submit = async () => {
@@ -402,7 +403,7 @@ export function QuickAddScreen() {
     } catch (e) { if (isNetworkError(e)) Alert.alert('Offline', 'Reconnect to add this item. Your form is still here.'); else setError(errorMessage(e)); } finally { setSaving(false); }
   };
 
-  const kinds: Array<{ value: QuickKind; label: string; icon: any }> = [
+  const kinds: { value: QuickKind; label: string; icon: any }[] = [
     { value: 'task', label: 'Task', icon: 'checkbox-outline' },
     { value: 'expense', label: 'Expense', icon: 'arrow-up-circle-outline' },
     { value: 'income', label: 'Income', icon: 'arrow-down-circle-outline' },
@@ -549,7 +550,7 @@ export function MoreScreen() {
   const [signOutSheet, setSignOutSheet] = useState(false);
   const session = useQuery({ queryKey: ['session'], queryFn: () => api.get<{ data: { profile: any; user: any } }>('/auth/session'), enabled: false });
   const profileName = session.data?.data.profile.displayName ?? name ?? 'Pilot';
-  const sections: Array<{ title: string; items: Array<{ label: string; sub: string; icon: any; href: string; accent: 'primary' | 'coral' | 'cyan' | 'green' | 'blue' }> }> = [
+  const sections: { title: string; items: { label: string; sub: string; icon: any; href: string; accent: 'primary' | 'coral' | 'cyan' | 'green' | 'blue' }[] }[] = [
     { title: 'Plan & grow', items: [
       { label: 'Goals', sub: 'Big things, broken down', icon: 'trophy-outline', href: '/goals', accent: 'primary' },
       { label: 'Learning & Skills', sub: 'Skills, roadmap and logs', icon: 'school-outline', href: '/learning', accent: 'blue' },

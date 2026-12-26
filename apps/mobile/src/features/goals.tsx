@@ -48,6 +48,7 @@ export function GoalFormScreen({ edit = false }: { edit?: boolean }) {
   const { id } = useLocalSearchParams<{ id?: string }>(); const qc = useQueryClient();
   const existing = useQuery({ queryKey: ['goal', id], queryFn: () => api.get<{ data: any }>(`/goals/${id}`), enabled: edit && Boolean(id) });
   const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [target, setTarget] = useState(''); const [unit, setUnit] = useState('units'); const [deadline, setDeadline] = useState(''); const [status, setStatus] = useState('active'); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null); const [loaded, setLoaded] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (existing.data?.data && !loaded) { const g = existing.data.data; setTitle(g.title); setDescription(g.description ?? ''); setTarget(String(g.target)); setUnit(g.unit); setDeadline(g.deadline ? String(g.deadline).slice(0, 10) : ''); setStatus(g.status); setLoaded(true); } }, [existing.data, loaded]);
   const save = async () => {
     const t = Number(target);

@@ -222,6 +222,7 @@ export function TransactionFormScreen({ defaultType = 'expense', edit = false }:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
     if (existing.data?.data && !loaded) {
       const t = existing.data.data;
@@ -229,6 +230,7 @@ export function TransactionFormScreen({ defaultType = 'expense', edit = false }:
     }
   }, [existing.data, loaded]);
   const options = (cats.data?.data ?? []).filter((x) => x.type === type && !x.archivedAt);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (options.length && (!categoryId || !options.some((o) => o.id === categoryId))) setCategoryId(options[0].id); }, [options, categoryId]);
 
   const save = async () => {

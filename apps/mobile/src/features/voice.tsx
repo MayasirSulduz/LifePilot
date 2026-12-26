@@ -214,7 +214,7 @@ export function VoiceCommandScreen() {
       setResult(null); setTranscript('');
     } catch (e) { setError(e instanceof Error ? e.message : errorMessage(e)); } finally { setApplying(false); }
   };
-  const f = result?.fields ?? {}; const matches: Array<{ id: string; label: string }> = result?.matches ?? [];
+  const f = result?.fields ?? {}; const matches: { id: string; label: string }[] = result?.matches ?? [];
   const needsChoice = result && matches.length > 0 && (result.intent === 'complete_task' || result.intent === 'log_habit' || result.intent === 'update_goal');
   const tone = result?.intent === 'unknown' ? 'coral' : result?.destructive ? 'coral' : 'green';
   return (

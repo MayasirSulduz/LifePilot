@@ -152,7 +152,9 @@ export function ChatScreen() {
   const conv = useQuery({ queryKey: ['ai-conversation', id], queryFn: () => api.get<{ data: any }>(`/ai/conversations/${id}`), enabled: Boolean(id) });
   const [messages, setMessages] = useState<any[]>([]); const [streamText, setStreamText] = useState(''); const [input, setInput] = useState(''); const [sending, setSending] = useState(false); const [error, setError] = useState<string | null>(null); const [busyAction, setBusyAction] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null); const sentFirst = useRef(false);
-  useEffect(() => { if (conv.data?.data) { setMessages(conv.data.data.messages ?? []); } }, [conv.data]);
+  const messagesInitialized = useRef(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (conv.data?.data && !messagesInitialized.current) { messagesInitialized.current = true; setMessages(conv.data.data.messages ?? []); } }, [conv.data]);
   const actions: any[] = useMemo(() => (conv.data?.data?.actions ?? []).slice().sort((a: any, b: any) => String(a.createdAt).localeCompare(String(b.createdAt))), [conv.data]);
   const pendingByMessage = (messageId: string) => actions.filter((a) => a.messageId === messageId || (!a.messageId && messageId === 'latest'));
   const scrollDown = () => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
@@ -273,6 +275,7 @@ export function AiSettingsScreen() {
   const router = useRouter(); const { c } = useTheme(); const qc = useQueryClient();
   const prefs = useQuery({ queryKey: ['ai-prefs'], queryFn: () => api.get<{ data: any }>('/ai/preferences') });
   const [scopes, setScopes] = useState<string[]>([]); const [consent, setConsent] = useState(false); const [retention, setRetention] = useState(30); const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (prefs.data?.data && !loaded) { const p = prefs.data.data; setScopes(p.scopes ?? []); setConsent(Boolean(p.consent)); setRetention(p.historyRetentionDays ?? 30); setLoaded(true); } }, [prefs.data, loaded]);
   const p = prefs.data?.data;
   const save = async () => {

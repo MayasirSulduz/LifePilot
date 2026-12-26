@@ -348,7 +348,7 @@ export function CompletedTasksScreen() {
   );
 }
 
-function monthDays(month: string): Array<{ date: string; inMonth: boolean }> {
+function monthDays(month: string): { date: string; inMonth: boolean }[] {
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y!, m! - 1, 1);
   const offset = (first.getDay() + 6) % 7;

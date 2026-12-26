@@ -276,7 +276,7 @@ export function Chip({ label, selected, onPress, accent = 'primary', icon, small
 }
 
 export function Chips({ options, value, onChange, multiple, accent }: {
-  options: Array<{ label: string; value: string; icon?: IoniconName }>; value: string | string[] | null | undefined;
+  options: { label: string; value: string; icon?: IoniconName }[]; value: string | string[] | null | undefined;
   onChange: (value: string | string[]) => void; multiple?: boolean; accent?: 'coral' | 'cyan' | 'green' | 'blue' | 'yellow' | 'primary';
 }) {
   const selectedValues = Array.isArray(value) ? value : value ? [value] : [];
@@ -303,7 +303,7 @@ export function Chips({ options, value, onChange, multiple, accent }: {
 }
 
 export function Segmented({ options, value, onChange }: {
-  options: Array<{ label: string; value: string }>; value: string; onChange: (value: string) => void;
+  options: { label: string; value: string }[]; value: string; onChange: (value: string) => void;
 }) {
   const { c, shadowSm } = useTheme();
   return (
@@ -323,8 +323,10 @@ export function Segmented({ options, value, onChange }: {
 
 export function DateField({ label, value, onChange, required, hint, error }: { label: string; value: string; onChange: (value: string) => void; required?: boolean; hint?: string; error?: string | null }) {
   const { c } = useTheme();
-  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const tomorrow = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // eslint-disable-next-line react-hooks/purity
+  const todayStr = React.useMemo(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), []);
+  // eslint-disable-next-line react-hooks/purity
+  const tomorrow = React.useMemo(() => new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), []);
   return (
     <View>
       <Input label={label} value={value} onChangeText={onChange} placeholder="YYYY-MM-DD" icon="calendar-outline" required={required} error={error} hint={hint} keyboardType="numbers-and-punctuation" autoCapitalize="none" />

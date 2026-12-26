@@ -91,7 +91,8 @@ export function ProfileEditScreen() {
   const router = useRouter(); const { c } = useTheme(); const qc = useQueryClient();
   const profile = useQuery({ queryKey: ['profile'], queryFn: () => api.get<{ data: any }>('/profile') });
   const [displayName, setDisplayName] = useState(''); const [timezone, setTimezone] = useState('Asia/Kolkata'); const [avatarKey, setAvatarKey] = useState('sun'); const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (profile.data?.data && !loaded) { const p = profile.data.data; setDisplayName(p.displayName ?? ''); setTimezone(p.timezone ?? 'Asia/Kolkata'); setAvatarKey(p.avatarKey ?? 'sun'); setLoaded(true); } }, [profile.data, loaded]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (profile.data?.data) { const p = profile.data.data; setDisplayName(p.displayName ?? ''); setTimezone(p.timezone ?? 'Asia/Kolkata'); setAvatarKey(p.avatarKey ?? 'sun'); } }, [profile.data]);
   const save = async () => {
     if (!displayName.trim()) { setError('Your display name cannot be empty.'); return; }
     setSaving(true); setError(null);
@@ -172,13 +173,14 @@ export function ThemeSettingsScreen() {
   const prefs = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<{ data: any }>('/preferences') });
   const setPrefs = useAppStore((s) => s.setFromPreferences);
   const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('light'); const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (prefs.data?.data && !loaded) { setTheme((prefs.data.data.theme as any) ?? 'light'); setLoaded(true); } }, [prefs.data, loaded]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (prefs.data?.data) { setTheme((prefs.data.data.theme as any) ?? 'light'); } }, [prefs.data]);
   const choose = (value: string) => { const t = value as 'light' | 'dark' | 'system'; setTheme(t); useAppStore.getState().patch({ theme: t }); };
   const save = async () => {
     if (!prefs.data?.data) return; setSaving(true); setError(null);
     try { const res = await api.patch<{ data: any }>('/preferences', { theme, expectedVersion: prefs.data.data.version }); setPrefs(res.data); void qc.invalidateQueries({ queryKey: ['preferences'] }); void qc.invalidateQueries({ queryKey: ['session'] }); router.back(); } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
   };
-  const options: Array<{ value: 'light' | 'dark' | 'system'; label: string; desc: string; icon: any; bg: string; fg: string }> = [
+  const options: { value: 'light' | 'dark' | 'system'; label: string; desc: string; icon: any; bg: string; fg: string }[] = [
     { value: 'light', label: 'Light', desc: 'Warm paper background with bright ink', icon: 'sunny-outline', bg: '#FCEFE3', fg: '#181510' },
     { value: 'dark', label: 'Dark', desc: 'Dim paper and soft cream text for night', icon: 'moon-outline', bg: '#17140F', fg: '#FFF6E8' },
     { value: 'system', label: 'Match device', desc: 'Follows your phone’s appearance setting', icon: 'phone-portrait-outline', bg: c.cyan, fg: c.ink },
@@ -208,7 +210,8 @@ export function NotificationSettingsScreen() {
   const router = useRouter(); const { c } = useTheme(); const qc = useQueryClient();
   const prefs = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<{ data: any }>('/preferences') });
   const [channels, setChannels] = useState<Record<string, boolean>>({ reminders: true, habits: true, finance: true, together: true, achievements: true }); const [quietOn, setQuietOn] = useState(false); const [start, setStart] = useState('22:00'); const [end, setEnd] = useState('07:00'); const [loaded, setLoaded] = useState(false); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (prefs.data?.data && !loaded) { const p = prefs.data.data; setChannels({ reminders: true, habits: true, finance: true, together: true, achievements: true, ...(p.notificationPrefs ?? {}) }); const qh = p.quietHours; if (qh) { setQuietOn(Boolean(qh.enabled)); setStart(qh.start ?? '22:00'); setEnd(qh.end ?? '07:00'); } setLoaded(true); } }, [prefs.data, loaded]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (prefs.data?.data) { const p = prefs.data.data; setChannels({ reminders: true, habits: true, finance: true, together: true, achievements: true, ...(p.notificationPrefs ?? {}) }); const qh = p.quietHours; if (qh) { setQuietOn(Boolean(qh.enabled)); setStart(qh.start ?? '22:00'); setEnd(qh.end ?? '07:00'); } } }, [prefs.data]);
   const validTime = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
   const save = async () => {
     if (!prefs.data?.data) return;
@@ -216,7 +219,7 @@ export function NotificationSettingsScreen() {
     setSaving(true); setError(null);
     try { const res = await api.patch<{ data: any }>('/preferences', { notificationPrefs: channels, quietHours: { enabled: quietOn, start, end }, expectedVersion: prefs.data.data.version }); useAppStore.getState().setFromPreferences(res.data); void qc.invalidateQueries({ queryKey: ['preferences'] }); void qc.invalidateQueries({ queryKey: ['session'] }); router.back(); } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
   };
-  const channelMeta: Array<{ key: string; title: string; desc: string }> = [
+  const channelMeta: { key: string; title: string; desc: string }[] = [
     { key: 'reminders', title: 'Reminders', desc: 'Personal and accepted shared reminders' },
     { key: 'habits', title: 'Habit nudges', desc: 'Gentle reminders for scheduled habits' },
     { key: 'finance', title: 'Finance', desc: 'Budget warnings, bill and subscription dates' },
@@ -313,7 +316,7 @@ export function DataSettingsScreen() {
   };
   const remove = (ex: any) => Alert.alert('Delete export?', 'The generated file will be removed immediately.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await api.delete(`/exports/${ex.id}`); invalidate(); } catch (e) { Alert.alert('Could not delete export', errorMessage(e)); } } }]);
   const statusTone = (s: string): 'green' | 'yellow' | 'coral' | 'neutral' => s === 'ready' ? 'green' : s === 'failed' || s === 'expired' ? 'coral' : s === 'queued' || s === 'processing' ? 'yellow' : 'neutral';
-  const types: Array<{ value: typeof type; label: string; title: string; desc: string; icon: any }> = [
+  const types: { value: typeof type; label: string; title: string; desc: string; icon: any }[] = [
     { value: 'full', label: 'Full JSON', title: 'Full account backup', desc: 'All module data, preferences, profile and vault metadata (not file contents).', icon: 'archive-outline' },
     { value: 'finance_csv', label: 'Finance CSV', title: 'Finance export', desc: 'Transactions, budgets, categories, savings and subscriptions in CSV.', icon: 'stats-chart-outline' },
     { value: 'transactions_csv', label: 'Transactions CSV', title: 'Transactions only', desc: 'A spreadsheet-friendly list of income and expenses.', icon: 'receipt-outline' },

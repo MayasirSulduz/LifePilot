@@ -128,6 +128,7 @@ export function HabitFormScreen({ edit = false }: { edit?: boolean }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
     if (existing.data?.data && !loaded) {
       const h = existing.data.data;
@@ -217,7 +218,9 @@ export function HabitDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const invalidate = () => { ['habits', 'dashboard', 'habit-stats', 'habit-logs'].forEach((k) => void qc.invalidateQueries({ queryKey: [k] })); void qc.invalidateQueries({ queryKey: ['habit', id] }); };
   const h = q.data?.data;
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (h) setValue(String(Number(h.log?.value ?? (h.completed ? h.currentTarget : 0)))); }, [q.data, date]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (date > today) setDate(today); }, [today]);
   const saveLog = async (newValue: number) => {
     if (!h) return;

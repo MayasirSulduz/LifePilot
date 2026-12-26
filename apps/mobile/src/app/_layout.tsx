@@ -27,7 +27,7 @@ function SessionSync() {
   const setFromPreferences = useAppStore((s) => s.setFromPreferences);
   const qc = useQueryClient();
   const tokenRef = useRef(token);
-  tokenRef.current = token;
+  useEffect(() => { tokenRef.current = token; }, [token]);
 
   const session = useQuery({
     queryKey: ['session', token],

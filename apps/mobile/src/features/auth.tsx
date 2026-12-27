@@ -203,17 +203,20 @@ export function LoginScreen() {
   const router = useRouter();
   const { c } = useTheme();
   const setSession = useAuthStore((s) => s.setSession);
+  const callbackError = useAuthStore((s) => s.callbackError);
+  const setCallbackError = useAuthStore((s) => s.setCallbackError);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => () => setCallbackError(null), [setCallbackError]);
 
   const submit = async () => {
     if (!email.trim()) { setError(supabaseConfigured ? 'Enter your email address.' : 'Enter a name to continue in local mode.'); return; }
     if (supabaseConfigured && !password) { setError('Enter your password.'); return; }
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setCallbackError(null);
     try {
       if (supabaseConfigured) await signInWithEmail(email.trim(), password);
       else { const session = await devLogin({ name: email.trim(), email: email.includes('@') ? email.trim() : undefined }); await setSession(session); }
@@ -221,8 +224,8 @@ export function LoginScreen() {
     } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   };
   const google = async () => {
-    setGoogleLoading(true); setError(null);
-    try { await signInWithGoogle(); router.replace('/personalize'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
+    setGoogleLoading(true); setError(null); setCallbackError(null);
+    try { await signInWithGoogle(); router.replace('/home'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
   };
   return (
     <Screen>
@@ -238,7 +241,7 @@ export function LoginScreen() {
           <Input label="Password" value={password} onChangeText={setPassword} placeholder="Your password" icon="lock-closed-outline" secureTextEntry={!show} required right={<Pressable onPress={() => setShow(!show)} hitSlop={10} accessibilityLabel="Toggle password visibility"><Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={c.inkMuted} /></Pressable>} />
         ) : null}
         {supabaseConfigured ? <Pressable onPress={() => router.push('/forgot')} style={{ alignSelf: 'flex-end', minHeight: 40, justifyContent: 'center' }}><T variant="small" weight="semi">Forgot password?</T></Pressable> : null}
-        <ErrorNote message={error} />
+        <ErrorNote message={error ?? callbackError} />
         <Button title={supabaseConfigured ? 'Sign in' : 'Continue'} icon="log-in-outline" loading={loading} onPress={submit} />
         <Button title="Continue with Google" variant="secondary" icon="logo-google" loading={googleLoading} onPress={google} />
       </Card>
@@ -286,7 +289,7 @@ export function RegisterScreen() {
   const google = async () => {
     if (!agree) { setError('Please accept the Terms and Privacy Policy to continue.'); return; }
     setGoogleLoading(true); setError(null);
-    try { await signInWithGoogle(); router.replace('/personalize'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
+    try { await signInWithGoogle(); router.replace('/home'); } catch (e) { setError(errorMessage(e)); } finally { setGoogleLoading(false); }
   };
   return (
     <Screen>

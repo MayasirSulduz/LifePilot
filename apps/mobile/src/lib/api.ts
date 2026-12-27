@@ -1,7 +1,27 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 
-const DEFAULT_HOST = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
-export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || `http://${DEFAULT_HOST}:4000/v1`).replace(/\/$/, '');
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
+const localhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+
+function devServerHost(): string | null {
+  const sourceCode = (NativeModules as { SourceCode?: { scriptURL?: string } }).SourceCode;
+  const scriptURL = sourceCode?.scriptURL;
+  if (!scriptURL) return null;
+  const match = /^https?:\/\/([^/:]+)/.exec(scriptURL);
+  const host = match?.[1];
+  return host && host !== 'localhost' && host !== '127.0.0.1' ? host : null;
+}
+
+function resolveApiBaseUrl(): string {
+  if (configuredApiUrl && !(Platform.OS !== 'web' && localhostUrl.test(configuredApiUrl))) return configuredApiUrl;
+  if (Platform.OS === 'web') return configuredApiUrl || 'http://localhost:4000/v1';
+  // On phones/emulators `localhost` points at the device itself. Prefer the Metro host when available,
+  // otherwise fall back to the Android emulator loopback alias.
+  const host = devServerHost() ?? (Platform.OS === 'android' ? '10.0.2.2' : 'localhost');
+  return `http://${host}:4000/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 let authToken: string | null = null;
 export function setAuthToken(token: string | null) { authToken = token; }

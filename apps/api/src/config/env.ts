@@ -1,4 +1,10 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+// Always load apps/api/.env regardless of the directory the process was started from.
+const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+dotenv.config({ path: path.join(apiRoot, '.env') });
 
 function int(name: string, fallback: number): number {
   const raw = process.env[name];

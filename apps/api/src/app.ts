@@ -46,9 +46,19 @@ export function createApp() {
     }),
   );
   const allowedOrigins = env.corsOrigin === '*' ? null : env.corsOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+  const isDevOrigin = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(origin);
   app.use(
     cors({
-      origin: allowedOrigins ?? true,
+      origin: allowedOrigins === null
+        ? true
+        : (origin, callback) => {
+            // Native apps send no Origin header; allow them and dev tunnel/LAN origins outside production.
+            if (!origin || allowedOrigins.includes(origin) || (env.nodeEnv !== 'production' && isDevOrigin(origin))) {
+              callback(null, true);
+              return;
+            }
+            callback(null, false);
+          },
       credentials: false,
       exposedHeaders: ['X-Request-Id', 'Idempotent-Replayed', 'RateLimit-Limit', 'RateLimit-Remaining'],
     }),

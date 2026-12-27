@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { useFonts, JosefinSans_400Regular, JosefinSans_500Medium, JosefinSans_600SemiBold, JosefinSans_700Bold } from '@expo-google-fonts/josefin-sans';
 import * as SplashScreen from 'expo-splash-screen';
 import { handleSupabaseRedirect, useAuthStore } from '../lib/auth';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import { flushQueue, subscribeQueue } from '../lib/offline';
 import { useAppStore } from '../state/app';
 import { useTheme } from '../lib/theme';
@@ -91,11 +91,9 @@ export default function RootLayout() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const callbackUrl = new URL(window.location.href);
     const hashParams = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
-    const authParams = ['code', 'access_token', 'refresh_token', 'token_hash'];
+    const authParams = ['code', 'access_token', 'refresh_token', 'token_hash', 'error', 'error_description'];
     if (!authParams.some((key) => callbackUrl.searchParams.has(key) || hashParams.has(key))) return;
-    let active = true;
-    void handleSupabaseRedirect(callbackUrl.href).then((flow) => {
-      if (!active || !flow) return;
+    const clearCallbackUrl = () => {
       const cleanUrl = new URL(window.location.href);
       for (const key of [...authParams, 'type', 'expires_at', 'expires_in', 'token_type', 'provider_token', 'provider_refresh_token']) {
         cleanUrl.searchParams.delete(key);
@@ -103,12 +101,21 @@ export default function RootLayout() {
       }
       cleanUrl.hash = '';
       window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}`);
-      router.replace(flow === 'recovery' ? '/reset' : '/login');
+    };
+    let active = true;
+    void handleSupabaseRedirect(callbackUrl.href).then((flow) => {
+      if (!active) return;
+      clearCallbackUrl();
+      if (flow === 'recovery') router.replace('/reset');
+      else if (flow === 'signup') router.replace('/login');
+      else if (flow === 'oauth') router.replace('/home');
     }).catch((error: unknown) => {
-      if (active) {
-        console.warn('[auth] Supabase email callback failed:', error instanceof Error ? error.message : 'Unknown callback error');
-        router.replace('/login');
-      }
+      if (!active) return;
+      const message = errorMessage(error);
+      console.warn('[auth] Supabase callback failed:', message);
+      clearCallbackUrl();
+      useAuthStore.getState().setCallbackError(message);
+      router.replace('/login');
     });
     return () => { active = false; };
   }, [router]);

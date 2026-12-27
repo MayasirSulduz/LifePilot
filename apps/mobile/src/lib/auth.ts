@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import * as Linking from 'expo-linking';
+import Constants from 'expo-constants';
 import { rawRequest, setAuthToken, ApiError } from './api';
 import { getSecret, setSecret } from './storage';
 import { create } from 'zustand';
@@ -31,16 +33,19 @@ interface AuthState {
   name: string | null;
   email: string | null;
   mode: 'dev' | 'supabase';
+  callbackError: string | null;
   setSession: (session: StoredAuth) => Promise<void>;
   signOut: () => Promise<void>;
   hydrate: () => Promise<void>;
+  setCallbackError: (message: string | null) => void;
 }
 export const useAuthStore = create<AuthState>((set, get) => ({
-  hydrated: false, token: null, userId: null, name: null, email: null, mode: supabaseConfigured ? 'supabase' : 'dev',
+  hydrated: false, token: null, userId: null, name: null, email: null, mode: supabaseConfigured ? 'supabase' : 'dev', callbackError: null,
+  setCallbackError: (callbackError) => set({ callbackError }),
   setSession: async (session) => {
     setAuthToken(session.token);
     await setSecret('session', JSON.stringify(session));
-    set({ token: session.token, userId: session.userId, name: session.name, email: session.email, mode: session.mode, hydrated: true });
+    set({ token: session.token, userId: session.userId, name: session.name, email: session.email, mode: session.mode, callbackError: null, hydrated: true });
   },
   signOut: async () => {
     const token = get().token;
@@ -52,7 +57,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await setSecret('session', null);
     await setSecret('supabase.access-token', null);
     await setSecret('supabase.refresh-token', null);
-    set({ token: null, userId: null, name: null, email: null, mode: supabaseConfigured ? 'supabase' : 'dev', hydrated: true });
+    set({ token: null, userId: null, name: null, email: null, mode: supabaseConfigured ? 'supabase' : 'dev', callbackError: null, hydrated: true });
   },
   hydrate: async () => {
     const stored = await getSecret('session');
@@ -124,11 +129,13 @@ export async function sendPasswordReset(email: string): Promise<void> {
   if (error) throw new ApiError(400, 'RESET_FAILED', error.message);
 }
 
-export async function handleSupabaseRedirect(url: string): Promise<'recovery' | 'signup' | null> {
+export async function handleSupabaseRedirect(url: string): Promise<'recovery' | 'signup' | 'oauth' | null> {
   if (!supabase) return null;
   const parsed = new URL(url);
   const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
   const type = hash.get('type') ?? parsed.searchParams.get('type');
+  const errorDescription = hash.get('error_description') ?? parsed.searchParams.get('error_description') ?? hash.get('error') ?? parsed.searchParams.get('error');
+  if (errorDescription) throw new ApiError(400, 'OAUTH_FAILED', errorDescription);
   const code = parsed.searchParams.get('code');
   let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null;
 
@@ -149,6 +156,7 @@ export async function handleSupabaseRedirect(url: string): Promise<'recovery' | 
   if (session) await finishAuth(session.access_token, 'supabase', { email: session.user.email });
   if (type === 'recovery' || parsed.pathname.endsWith('/reset')) return 'recovery';
   if (type === 'signup') return 'signup';
+  if (session) return 'oauth';
   return null;
 }
 
@@ -181,6 +189,23 @@ export async function freshReauthToken(): Promise<string | null> {
   return state.token;
 }
 
+function nativeOAuthRedirectUrl(): string {
+  // Expo Go cannot handle the custom app scheme; Linking.createURL returns the
+  // Expo Go deep link there and `lifepilot://auth/callback` in dev/production builds.
+  const inExpoGo = Constants.executionEnvironment === 'storeClient';
+  if (inExpoGo) return Linking.createURL('auth/callback');
+  return process.env.EXPO_PUBLIC_OAUTH_REDIRECT_URL || Linking.createURL('auth/callback');
+}
+
+function parseCallbackParams(url: string): URLSearchParams {
+  const hashIndex = url.indexOf('#');
+  const beforeHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hash = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
+  const queryIndex = beforeHash.indexOf('?');
+  const query = queryIndex >= 0 ? beforeHash.slice(queryIndex + 1) : '';
+  return new URLSearchParams([query, hash].filter(Boolean).join('&'));
+}
+
 export async function signInWithGoogle(): Promise<StoredAuth> {
   if (!supabase) throw new ApiError(400, 'NOT_CONFIGURED', 'Google sign-in needs Supabase OAuth configuration. Use email sign-in for local development.');
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -191,19 +216,34 @@ export async function signInWithGoogle(): Promise<StoredAuth> {
     return new Promise(() => undefined);
   }
 
-  const redirectTo = process.env.EXPO_PUBLIC_OAUTH_REDIRECT_URL || 'lifepilot://auth/callback';
+  const redirectTo = nativeOAuthRedirectUrl();
   const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, skipBrowserRedirect: true } });
   if (error || !data.url) throw new ApiError(400, 'OAUTH_FAILED', error?.message ?? 'Could not start Google sign-in.');
   const WebBrowser = await import('expo-web-browser');
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success' || !result.url) throw new ApiError(400, 'OAUTH_CANCELLED', 'Google sign-in was cancelled.');
-  const parsed = new URL(result.url);
-  const params = new URLSearchParams(parsed.hash.replace(/^#/, '') || parsed.search.replace(/^\?/, ''));
-  const accessToken = params.get('access_token');
-  const refreshToken = params.get('refresh_token');
+  const params = parseCallbackParams(result.url);
+  const errorDescription = params.get('error_description') ?? params.get('error');
+  if (errorDescription) throw new ApiError(400, 'OAUTH_FAILED', errorDescription);
+  const code = params.get('code');
+  let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null;
+  if (code) {
+    const exchanged = await supabase.auth.exchangeCodeForSession(code);
+    if (exchanged.error || !exchanged.data.session) throw new ApiError(400, 'OAUTH_FAILED', exchanged.error?.message ?? 'Could not complete Google sign-in.');
+    session = exchanged.data.session;
+  } else {
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (!accessToken) throw new ApiError(400, 'OAUTH_FAILED', 'No access token returned from Google sign-in.');
+    if (refreshToken) {
+      const stored = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (stored.error || !stored.data.session) throw new ApiError(400, 'OAUTH_FAILED', stored.error?.message ?? 'Could not save Google sign-in session.');
+      session = stored.data.session;
+    }
+  }
+  const accessToken = session?.access_token ?? params.get('access_token');
   if (!accessToken) throw new ApiError(400, 'OAUTH_FAILED', 'No access token returned from Google sign-in.');
-  if (refreshToken) await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-  return finishAuth(accessToken, 'supabase');
+  return finishAuth(accessToken, 'supabase', { name: session?.user.user_metadata?.full_name ?? session?.user.user_metadata?.name ?? null, email: session?.user.email ?? null });
 }
 
 export async function refreshApiSession() {

@@ -1,0 +1,117 @@
+name: Daily voice fix commits
+
+on:
+  schedule:
+    # 21:00 IST (15:30 UTC) every day. Catches up missed days through Jan 12, 2027.
+    - cron: '30 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-voice-fixes
+  cancel-in-progress: false
+
+jobs:
+  commit-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Commit the next scheduled batch and push
+        env:
+          TZ: Asia/Kolkata
+        run: |
+          set -euo pipefail
+
+          git config user.name "MayasirSulduz"
+          git config user.email "shaiksulduz238@gmail.com"
+
+          today=$(TZ=Asia/Kolkata date +%F)
+          pending_branch="automation/voice-fixes-pending"
+          pending_ref="origin/${pending_branch}"
+          max_day="2027-01-12"
+          pending_available=false
+
+          git fetch origin "+refs/heads/main:refs/remotes/origin/main"
+          git checkout -B main origin/main
+
+          if git ls-remote --exit-code --heads origin "$pending_branch" >/dev/null 2>&1; then
+            git fetch origin "+refs/heads/${pending_branch}:refs/remotes/${pending_ref}"
+            pending_available=true
+          fi
+
+          has_commit_message() {
+            local msg="$1"
+            local subject
+            while IFS= read -r subject; do
+              if [[ "$subject" == "$msg" ]]; then
+                return 0
+              fi
+            done < <(git log HEAD --format=%s)
+            return 1
+          }
+
+          commit_group() {
+            local day="$1"
+            local msg="$2"
+
+            if [[ "$today" > "$max_day" ]]; then
+              return 0
+            fi
+            if [[ "$day" > "$today" ]]; then
+              return 0
+            fi
+            if has_commit_message "$msg"; then
+              return 0
+            fi
+
+            if [[ "$pending_available" != "true" ]]; then
+              echo "Pending branch is missing, cannot apply: $msg" >&2
+              return 1
+            fi
+
+            local commit
+            commit=$(git log "$pending_ref" --format=%H --fixed-strings --grep="$msg" --max-count=1)
+            if [[ -z "$commit" ]]; then
+              echo "No pending commit found for: $msg" >&2
+              return 1
+            fi
+
+            local ts="${day}T21:00:00+05:30"
+            GIT_COMMITTER_DATE="$ts" git cherry-pick "$commit"
+            git push origin main
+            echo "Committed and pushed $day: $msg"
+          }
+
+          commit_group 2026-12-30 "fix voice command flow and clean up speech handling"
+          commit_group 2026-12-31 "tighten goal and reminder validation schemas"
+          commit_group 2027-01-01 "reject past reminders in personal and shared flows"
+          commit_group 2027-01-02 "make habit logs idempotent and validate transaction dates"
+          commit_group 2027-01-03 "add validation tests for goals, habits and reminders"
+          commit_group 2027-01-04 "update worker tests and remove unused voice service stub"
+
+          if [[ "$pending_available" == "true" ]]; then
+            all_done=true
+            for msg in \
+              "fix voice command flow and clean up speech handling" \
+              "tighten goal and reminder validation schemas" \
+              "reject past reminders in personal and shared flows" \
+              "make habit logs idempotent and validate transaction dates" \
+              "add validation tests for goals, habits and reminders" \
+              "update worker tests and remove unused voice service stub"
+            do
+              if ! has_commit_message "$msg"; then
+                all_done=false
+                break
+              fi
+            done
+            if [[ "$all_done" == "true" ]]; then
+              git push origin --delete "$pending_branch"
+            fi
+          fi

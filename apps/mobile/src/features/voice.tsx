@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { Alert } from '../lib/alert';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -8,7 +8,7 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-spe
 import { Ionicons } from '@expo/vector-icons';
 import { Badge, Button, Card, Chips, ErrorNote, ErrorView, Input, LoadingView, PageHeader, Row, Screen, SectionHeader, T } from '../components/ui';
 import { useTheme, radii, spacing } from '../lib/theme';
-import { api, errorMessage } from '../lib/api';
+import { api, errorMessage, makeIdempotencyKey } from '../lib/api';
 import { useAppStore } from '../state/app';
 import { today as todayStr } from '../lib/format';
 
@@ -25,6 +25,107 @@ const TTS_WELCOME: Record<string, string> = { 'en-IN': 'Welcome to LifePilot. Ta
 const SPEECH_LOCALE: Record<string, string> = { 'en-IN': 'en-IN', 'hi-IN': 'hi-IN', 'ta-IN': 'ta-IN', 'te-IN': 'te-IN' };
 const INTENT_LABEL: Record<string, string> = { create_task: 'Create a task', create_expense: 'Add a transaction', complete_task: 'Complete a task', log_habit: 'Log a habit', update_goal: 'Update a goal', create_reminder: 'Create a reminder', navigate: 'Open a screen', unknown: 'Not understood' };
 const ROUTE_MAP: Record<string, string> = { '/home': '/home', '/tasks': '/tasks', '/habits': '/habits', '/finance': '/money', '/money': '/money', '/goals': '/goals', '/learning': '/learning', '/notes': '/notes', '/vault': '/vault', '/settings': '/settings', '/together': '/together/friends' };
+
+const INVALIDATE_BY_INTENT: Record<VoiceIntent, string[]> = {
+  create_task: ['dashboard', 'tasks', 'notifications'],
+  complete_task: ['dashboard', 'tasks', 'notifications'],
+  create_expense: ['dashboard', 'transactions', 'finance-summary', 'notifications'],
+  log_habit: ['dashboard', 'habits', 'notifications'],
+  update_goal: ['dashboard', 'goals', 'notifications'],
+  create_reminder: ['dashboard', 'reminders', 'notifications'],
+  navigate: [],
+  unknown: [],
+};
+
+type VoiceIntent = 'create_task' | 'complete_task' | 'create_expense' | 'log_habit' | 'update_goal' | 'create_reminder' | 'navigate' | 'unknown';
+
+interface VoiceMatch { id: string; label: string }
+
+interface VoiceFields {
+  title?: string;
+  name?: string;
+  type?: 'income' | 'expense';
+  amount?: number;
+  delta?: number;
+  unit?: string;
+  priority?: string;
+  dueOn?: string;
+  dueAt?: string;
+  date?: string;
+  time?: string;
+  occurredOn?: string;
+  note?: string | null;
+  categoryId?: string | null;
+  categoryName?: string;
+  route?: string;
+  taskId?: string;
+  habitId?: string;
+  goalId?: string;
+  value?: number;
+  scheduledAt?: string;
+  timezone?: string;
+  needsTitle?: boolean;
+  needsTime?: boolean;
+  needsClarification?: boolean;
+  [key: string]: unknown;
+}
+
+interface VoiceInterpretation {
+  transcript: string;
+  locale?: string;
+  intent: VoiceIntent;
+  confidence?: number;
+  fields: VoiceFields;
+  matches?: VoiceMatch[];
+  requiresConfirmation?: boolean;
+  destructive?: boolean;
+  prompt: string;
+  promptLocalized?: string | null;
+  alternatives?: string[];
+  note?: string;
+}
+
+interface WebSpeechRecognitionResultEvent {
+  results?: ArrayLike<ArrayLike<{ transcript?: string }>>;
+}
+
+interface WebSpeechRecognitionErrorEvent {
+  error?: string;
+}
+
+interface WebSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  continuous: boolean;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: WebSpeechRecognitionErrorEvent) => void) | null;
+  onresult: ((event: WebSpeechRecognitionResultEvent) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
+}
+
+type WebSpeechRecognitionConstructor = new () => WebSpeechRecognition;
+
+function getWebSpeechRecognition(): WebSpeechRecognitionConstructor | null {
+  const scope = globalThis as unknown as {
+    SpeechRecognition?: WebSpeechRecognitionConstructor;
+    webkitSpeechRecognition?: WebSpeechRecognitionConstructor;
+  };
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
+}
+
+function newUuid(): string {
+  const scope = globalThis as unknown as { crypto?: { randomUUID?: () => string } };
+  if (scope.crypto?.randomUUID) return scope.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 function speak(text: string, locale: string, rate: number) {
   try { Speech.stop(); Speech.speak(text, { language: SPEECH_LOCALE[locale] ?? 'en-IN', rate }); } catch { /* ignore */ }
@@ -71,56 +172,103 @@ export function VoiceSetupScreen() {
 export function VoiceCommandScreen() {
   const router = useRouter(); const { c, shadowSm } = useTheme(); const qc = useQueryClient(); const params = useLocalSearchParams<{ transcript?: string }>();
   const prefs = useQuery({ queryKey: ['preferences'], queryFn: () => api.get<{ data: any }>('/preferences') });
+  const session = useQuery({ queryKey: ['session'], queryFn: () => api.get<{ data: { profile?: { timezone?: string } } }>('/auth/session') });
   const setting = useAppStore();
   const [transcript, setTranscript] = useState(typeof params.transcript === 'string' ? params.transcript : ''); const [locale, setLocale] = useState(setting.locale);
-  const [result, setResult] = useState<any>(null); const [interpreting, setInterpreting] = useState(false); const [applying, setApplying] = useState(false); const [error, setError] = useState<string | null>(null); const [listening, setListening] = useState(false); const [selected, setSelected] = useState<{ id: string; label: string } | null>(null); const [delta, setDelta] = useState(''); const [time, setTime] = useState(''); const [applied, setApplied] = useState<string | null>(null);
-  const canListen = Platform.OS === 'web' && typeof (globalThis as any).webkitSpeechRecognition === 'function';
+  const [result, setResult] = useState<VoiceInterpretation | null>(null); const [interpreting, setInterpreting] = useState(false); const [applying, setApplying] = useState(false); const [error, setError] = useState<string | null>(null); const [listening, setListening] = useState(false); const [selected, setSelected] = useState<VoiceMatch | null>(null); const [delta, setDelta] = useState(''); const [time, setTime] = useState(''); const [applied, setApplied] = useState<string | null>(null);
+  const canListen = Platform.OS === 'web' && getWebSpeechRecognition() !== null;
   const voiceOn = prefs.data?.data?.voiceEnabled ?? setting.voiceEnabled;
-  useEffect(() => { if (prefs.data?.data && !loadedLocale.current) { loadedLocale.current = true; setLocale((prefs.data.data.locale as any) ?? setting.locale); } }, [prefs.data]);
-  const loadedLocale = React.useRef(false);
+  const profileTimezone = session.data?.data?.profile?.timezone;
+  const loadedLocale = useRef(false);
+  const recognitionRef = useRef<WebSpeechRecognition | null>(null);
+  const applyingRef = useRef(false);
+  const applyIdsRef = useRef<{ entityId: string; idempotencyKey: string } | null>(null);
+  useEffect(() => { if (prefs.data?.data && !loadedLocale.current) { loadedLocale.current = true; setLocale((prefs.data.data.locale as typeof setting.locale) ?? setting.locale); } }, [prefs.data, setting.locale]);
+
+  const stopRecognition = useCallback(() => {
+    const active = recognitionRef.current;
+    if (active) {
+      recognitionRef.current = null;
+      try { (active.abort ?? active.stop).call(active); } catch { /* ignore */ }
+    }
+    if (Platform.OS !== 'web' && listening) {
+      try { ExpoSpeechRecognitionModule.stop(); } catch { /* ignore */ }
+    }
+    setListening(false);
+  }, [listening]);
+
+  useEffect(() => () => {
+    const active = recognitionRef.current;
+    if (active) {
+      recognitionRef.current = null;
+      try { (active.abort ?? active.stop).call(active); } catch { /* ignore */ }
+    }
+    if (Platform.OS !== 'web') {
+      try { ExpoSpeechRecognitionModule.stop(); } catch { /* ignore */ }
+    }
+  }, []);
 
   useSpeechRecognitionEvent('start', () => setListening(true));
   useSpeechRecognitionEvent('end', () => setListening(false));
   useSpeechRecognitionEvent('result', (event) => {
     const text = event.results?.[0]?.transcript?.trim();
-    if (text) { setTranscript(text); setResult(null); setSelected(null); }
+    if (text) { setTranscript(text); setResult(null); setSelected(null); setApplied(null); applyIdsRef.current = null; }
   });
   useSpeechRecognitionEvent('error', (event) => {
     setListening(false);
+    if (event.error === 'aborted') return;
     setError(event.error === 'not-allowed' ? 'Microphone or speech recognition permission was denied. Enable it in Android settings or type the command.' : 'Could not capture speech. Check microphone permission or type your command.');
   });
 
   const listen = async () => {
     if (Platform.OS === 'web') {
-      if (!canListen) {
+      if (listening) { stopRecognition(); return; }
+      const SpeechRecognitionCtor = getWebSpeechRecognition();
+      if (!SpeechRecognitionCtor) {
         Alert.alert('Speech capture', 'Your browser does not support speech recognition. Type or use your keyboard dictation instead.');
         return;
       }
       try {
-        const SR = (globalThis as any).webkitSpeechRecognition;
-        const rec = new SR();
+        const previous = recognitionRef.current;
+        if (previous) {
+          recognitionRef.current = null;
+          try { (previous.abort ?? previous.stop).call(previous); } catch { /* ignore */ }
+        }
+        const rec = new SpeechRecognitionCtor();
+        recognitionRef.current = rec;
         rec.lang = SPEECH_LOCALE[locale] ?? 'en-IN';
         rec.interimResults = false;
         rec.maxAlternatives = 1;
-        rec.onstart = () => setListening(true);
-        rec.onend = () => setListening(false);
-        rec.onerror = () => { setListening(false); setError('Could not capture speech. Check microphone permission or type your command.'); };
-        rec.onresult = (ev: any) => {
-          const text = ev.results?.[0]?.[0]?.transcript ?? '';
-          if (text) { setTranscript(text); setResult(null); setSelected(null); }
+        rec.continuous = false;
+        rec.onstart = () => { if (recognitionRef.current === rec) setListening(true); };
+        rec.onend = () => {
+          if (recognitionRef.current !== rec) return;
+          recognitionRef.current = null;
+          setListening(false);
+        };
+        rec.onerror = (event) => {
+          if (recognitionRef.current !== rec) return;
+          recognitionRef.current = null;
+          setListening(false);
+          setError(event.error === 'not-allowed' || event.error === 'service-not-allowed'
+            ? 'Microphone or speech recognition permission was denied. Enable it in your browser settings or type the command.'
+            : 'Could not capture speech. Check microphone permission or type your command.');
+        };
+        rec.onresult = (event) => {
+          const text = event.results?.[0]?.[0]?.transcript?.trim() ?? '';
+          if (text) { setTranscript(text); setResult(null); setSelected(null); setApplied(null); applyIdsRef.current = null; }
         };
         rec.start();
       } catch {
+        recognitionRef.current = null;
+        setListening(false);
         setError('Speech recognition is not available. Type your command instead.');
       }
       return;
     }
 
     try {
-      if (listening) {
-        ExpoSpeechRecognitionModule.stop();
-        return;
-      }
+      if (listening) { stopRecognition(); return; }
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('Microphone permission denied', 'Enable microphone and speech recognition permissions in Android settings, or type the command instead.');
@@ -131,9 +279,10 @@ export function VoiceCommandScreen() {
         Alert.alert('Speech recognition unavailable', 'This device does not provide speech recognition. Type the command instead.');
         return;
       }
-      const nativeLocale = SPEECH_LOCALE[locale]?.replace('IN', 'IN') ?? 'en-IN';
+      // Keep the user's chosen locale (including Indian English) instead of forcing en-US.
+      const nativeLocale = SPEECH_LOCALE[locale] ?? 'en-IN';
       ExpoSpeechRecognitionModule.start({
-        lang: nativeLocale === 'en-IN' ? 'en-US' : nativeLocale,
+        lang: nativeLocale,
         interimResults: true,
         continuous: false,
         maxAlternatives: 1,
@@ -147,21 +296,34 @@ export function VoiceCommandScreen() {
     const t = (text ?? transcript).trim();
     if (!t) { setError('Say or type a command first.'); return; }
     if (!voiceOn) { setError('Voice commands are turned off. Enable them in Voice setup first.'); return; }
-    setInterpreting(true); setError(null); setApplied(null); setSelected(null); setDelta('');
+    stopRecognition();
+    setInterpreting(true); setError(null); setApplied(null); setSelected(null); setDelta(''); setTime(''); setResult(null);
     try {
-      const res = await api.post<{ data: any }>('/voice/interpret', { transcript: t, locale });
-      setResult(res.data); setResult((prev: any) => ({ ...res.data, selected }));
-      if (res.data.fields?.delta != null) setDelta(String(res.data.fields.delta));
+      const res = await api.post<{ data: VoiceInterpretation }>('/voice/interpret', { transcript: t, locale });
+      setResult(res.data);
+      setSelected(null);
+      setDelta(res.data.fields?.delta != null ? String(res.data.fields.delta) : '');
+      applyIdsRef.current = { entityId: newUuid(), idempotencyKey: makeIdempotencyKey('voice') };
       if (res.data.prompt) speak(res.data.promptLocalized ?? res.data.prompt, locale, setting.speechRate);
     } catch (e) { setError(errorMessage(e)); } finally { setInterpreting(false); }
   };
   useEffect(() => { if (typeof params.transcript === 'string' && params.transcript && prefs.data?.data) { const t = params.transcript; setTranscript(t); void interpret(t); } // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.transcript, prefs.data?.data?.voiceEnabled]);
   const apply = async () => {
-    if (!result) return;
-    const f = result.fields ?? {}; const mergedMatch = selected ?? (result.matches?.length === 1 ? result.matches[0] : null);
+    if (!result || applyingRef.current) return;
+    const f: VoiceFields = result.fields ?? {};
+    const resultMatches: VoiceMatch[] = result.matches ?? [];
+    const requiresExplicitChoice = Boolean(f.needsClarification);
+    const pickMatchId = (fieldId?: string): string | null => {
+      if (requiresExplicitChoice) return selected?.id ?? null;
+      if (selected?.id) return selected.id;
+      if (fieldId) return fieldId;
+      return resultMatches.length === 1 ? resultMatches[0].id : null;
+    };
+    applyingRef.current = true;
     setApplying(true); setError(null); setApplied(null);
     try {
+      const ids = applyIdsRef.current ?? (applyIdsRef.current = { entityId: newUuid(), idempotencyKey: makeIdempotencyKey('voice') });
       if (result.intent === 'navigate') {
         const target = ROUTE_MAP[String(f.route)] ?? '/home';
         router.push(target as never);
@@ -169,52 +331,60 @@ export function VoiceCommandScreen() {
       }
       if (result.intent === 'create_task') {
         if (!f.title || f.needsTitle) throw new Error('Task title is missing. Add more detail and interpret again.');
-        await api.post('/tasks', { title: f.title, ...(f.dueOn ? { dueOn: f.dueOn } : {}), ...(f.dueAt ? { dueAt: f.dueAt } : {}), priority: f.priority ?? 'medium' });
+        await api.post('/tasks', { id: ids.entityId, title: f.title, ...(f.dueOn ? { dueOn: f.dueOn } : {}), ...(f.dueAt ? { dueAt: f.dueAt } : {}), priority: f.priority ?? 'medium' });
         setApplied(`Task “${f.title}” created.`);
       } else if (result.intent === 'create_expense') {
-        if (!f.amount || Number(f.amount) <= 0) throw new Error('Amount is missing. Try “spent 250 on lunch”.');
-        let categoryId = f.categoryId;
+        const amount = Number(f.amount);
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Amount is missing. Try “spent 250 on lunch”.');
+        let categoryId = typeof f.categoryId === 'string' ? f.categoryId : null;
         if (!categoryId) {
-          const cats = await api.get<{ data: any[] }>(`/categories?type=${f.type === 'income' ? 'income' : 'expense'}`);
+          const cats = await api.get<{ data: Array<{ id: string; name: string }> }>(`/categories?type=${f.type === 'income' ? 'income' : 'expense'}`);
           const match = cats.data.find((x) => x.name.toLowerCase() === String(f.categoryName ?? '').toLowerCase()) ?? cats.data.find((x) => x.name.toLowerCase() === 'other') ?? cats.data[0];
-          categoryId = match?.id;
+          categoryId = match?.id ?? null;
         }
         if (!categoryId) throw new Error('No category is available. Create one in Categories first.');
-        await api.post('/transactions', { type: f.type === 'income' ? 'income' : 'expense', amount: Number(f.amount), categoryId, occurredOn: f.occurredOn ?? todayStr(), note: f.note ?? null });
-        setApplied(`${f.type === 'income' ? 'Income' : 'Expense'} of ₹${Number(f.amount).toFixed(2)} saved under ${f.categoryName ?? 'category'}.`);
+        await api.post('/transactions', { id: ids.entityId, type: f.type === 'income' ? 'income' : 'expense', amount, categoryId, occurredOn: f.occurredOn ?? todayStr(), note: f.note ?? null });
+        setApplied(`${f.type === 'income' ? 'Income' : 'Expense'} of ₹${amount.toFixed(2)} saved under ${f.categoryName ?? 'category'}.`);
       } else if (result.intent === 'complete_task') {
-        const taskId = selected?.id ?? f.taskId ?? (mergedMatch && !f.needsClarification ? mergedMatch.id : null);
+        const taskId = pickMatchId(typeof f.taskId === 'string' ? f.taskId : undefined);
         if (!taskId) throw new Error('Choose which task to complete from the matches below.');
-        const task = await api.get<{ data: any }>(`/tasks/${taskId}`);
+        const task = await api.get<{ data: { version: number; title: string } }>(`/tasks/${taskId}`);
         await api.patch(`/tasks/${taskId}`, { status: 'completed', expectedVersion: task.data.version });
         setApplied(`Task “${selected?.label ?? f.title ?? task.data.title}” marked complete.`);
       } else if (result.intent === 'log_habit') {
-        const habitId = selected?.id ?? f.habitId ?? (mergedMatch && !f.needsClarification ? mergedMatch.id : null);
+        const habitId = pickMatchId(typeof f.habitId === 'string' ? f.habitId : undefined);
         if (!habitId) throw new Error('Choose which habit to log from the matches below.');
-        const habit = await api.get<{ data: any }>(`/habits/${habitId}`);
+        const habit = await api.get<{ data: { currentTarget?: number; name: string } }>(`/habits/${habitId}`);
+        const logDate = typeof f.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : todayStr();
         const value = Number(f.value ?? habit.data.currentTarget ?? 1);
-        await api.put(`/habit-logs/${habitId}/${f.date ?? todayStr()}`, { value });
-        setApplied(`Habit “${selected?.label ?? f.name ?? habit.data.name}” logged for today.`);
+        if (!Number.isFinite(value) || value < 0) throw new Error('Habit value must be a positive number.');
+        await api.put(`/habit-logs/${habitId}/${logDate}`, { value });
+        setApplied(`Habit “${selected?.label ?? f.name ?? habit.data.name}” logged for ${logDate}.`);
       } else if (result.intent === 'update_goal') {
-        const goalId = selected?.id ?? f.goalId ?? (mergedMatch && !f.needsClarification ? mergedMatch.id : null);
+        const goalId = pickMatchId(typeof f.goalId === 'string' ? f.goalId : undefined);
         const amount = Number(delta || f.delta);
         if (!goalId) throw new Error('Choose which goal to update from the matches below.');
         if (!Number.isFinite(amount) || amount === 0) throw new Error('Enter a non-zero amount to add to the goal.');
-        await api.post(`/goals/${goalId}/logs`, { delta: amount, occurredOn: f.date ?? todayStr(), note: 'Added by voice command' });
+        if (Math.abs(amount) > 1_000_000_000) throw new Error('Amount is too large.');
+        await api.post(`/goals/${goalId}/logs`, { delta: amount, occurredOn: typeof f.date === 'string' ? f.date : todayStr(), note: 'Added by voice command' }, { headers: { 'Idempotency-Key': ids.idempotencyKey } });
         setApplied(`Added ${amount} to “${selected?.label ?? f.title ?? 'your goal'}”.`);
       } else if (result.intent === 'create_reminder') {
         if (!f.title) throw new Error('Reminder title is missing.');
         if (f.needsTime || !f.scheduledAt) throw new Error('Time is missing. Add a detail like “Remind me to call Amma at 18:30” and interpret again.');
-        await api.post('/reminders', { title: f.title, scheduledAt: f.scheduledAt, timezone: f.timezone ?? 'Asia/Kolkata', recurrence: null, enabled: true });
+        const scheduled = new Date(f.scheduledAt);
+        if (Number.isNaN(scheduled.getTime())) throw new Error('Reminder time is invalid. Interpret the command again.');
+        if (scheduled.getTime() <= Date.now()) throw new Error('Reminder time must be in the future. Pick a later time and interpret again.');
+        await api.post('/reminders', { title: f.title, scheduledAt: scheduled.toISOString(), timezone: f.timezone ?? profileTimezone ?? 'Asia/Kolkata', recurrence: null, enabled: true });
         setApplied(`Reminder “${f.title}” set for ${f.date ?? ''} ${f.time ?? ''}.`);
       } else {
         throw new Error(result.prompt || 'That command was not understood. Try a different phrasing.');
       }
-      ['dashboard', 'tasks', 'transactions', 'finance-summary', 'habits', 'goals', 'reminders', 'notifications'].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
-      setResult(null); setTranscript('');
-    } catch (e) { setError(e instanceof Error ? e.message : errorMessage(e)); } finally { setApplying(false); }
+      INVALIDATE_BY_INTENT[result.intent].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+      setResult(null); setSelected(null); setDelta(''); setTime(''); setTranscript(''); applyIdsRef.current = null;
+    } catch (e) { setError(e instanceof Error ? e.message : errorMessage(e)); } finally { applyingRef.current = false; setApplying(false); }
   };
-  const f = result?.fields ?? {}; const matches: { id: string; label: string }[] = result?.matches ?? [];
+  const f: VoiceFields = result?.fields ?? {}; const matches: VoiceMatch[] = result?.matches ?? [];
+  const defaultMatchId = f.needsClarification ? null : (typeof f.taskId === 'string' ? f.taskId : typeof f.habitId === 'string' ? f.habitId : typeof f.goalId === 'string' ? f.goalId : null);
   const needsChoice = result && matches.length > 0 && (result.intent === 'complete_task' || result.intent === 'log_habit' || result.intent === 'update_goal');
   const tone = result?.intent === 'unknown' ? 'coral' : result?.destructive ? 'coral' : 'green';
   return (
@@ -232,15 +402,15 @@ export function VoiceCommandScreen() {
           <Card accent="primary" style={{ gap: spacing.md }}>
             <Row justify="space-between"><T variant="label" color={c.inkSoft}>WHAT DO YOU WANT TO DO?</T><Badge label={LOCALES.find((l) => l.value === locale)?.label ?? 'English'} tone="cyan" /></Row>
             <Row gap={spacing.sm} align="flex-end">
-              <View style={{ flex: 1 }}><Input value={transcript} onChangeText={(t) => { setTranscript(t); setResult(null); setApplied(null); }} placeholder="e.g. Spent 250 on lunch" multiline inputStyle={{ minHeight: 74 }} maxLength={1000} accessibilityLabel="Voice command text" /></View>
+              <View style={{ flex: 1 }}><Input value={transcript} onChangeText={(t) => { setTranscript(t); setResult(null); setApplied(null); setSelected(null); setDelta(''); setTime(''); applyIdsRef.current = null; }} placeholder="e.g. Spent 250 on lunch" multiline inputStyle={{ minHeight: 74 }} maxLength={1000} accessibilityLabel="Voice command text" /></View>
               <Pressable onPress={listen} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Start voice capture'} style={{ width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: c.line, backgroundColor: listening ? c.coral : c.primary, alignItems: 'center', justifyContent: 'center', ...shadowSm(3) }}><Ionicons name={listening ? 'stop' : 'mic'} size={25} color={listening ? c.white : c.ink} /></Pressable>
             </Row>
             <Chips options={LOCALES} value={locale} onChange={(v) => setLocale(String(v) as any)} accent="cyan" />
-            <T variant="caption" color={c.inkMuted}>{Platform.OS === 'web' ? (canListen ? 'Tap the microphone to capture speech, or type your command.' : 'Type your command, or use your keyboard dictation.') : 'Tap the text box and use your keyboard’s microphone/dictation key, or type your command.'}</T>
-            <Row gap={spacing.sm}><Button title={interpreting ? 'Understanding…' : 'Interpret command'} icon="sparkles-outline" loading={interpreting} onPress={() => void interpret()} style={{ flex: 1 }} /><Button title="Clear" variant="secondary" full={false} onPress={() => { setTranscript(''); setResult(null); setError(null); setApplied(null); setSelected(null); }} /></Row>
+            <T variant="caption" color={c.inkMuted}>{Platform.OS === 'web' ? (canListen ? 'Tap the microphone to capture speech, or type your command.' : 'Type your command, or use your keyboard dictation.') : 'Tap the microphone to capture speech, or type your command.'}</T>
+            <Row gap={spacing.sm}><Button title={interpreting ? 'Understanding…' : 'Interpret command'} icon="sparkles-outline" loading={interpreting} onPress={() => void interpret()} style={{ flex: 1 }} /><Button title="Clear" variant="secondary" full={false} onPress={() => { stopRecognition(); setTranscript(''); setResult(null); setError(null); setApplied(null); setSelected(null); setDelta(''); setTime(''); applyIdsRef.current = null; }} /></Row>
           </Card>
           <ErrorNote message={error} />
-          {applied ? <Card accent="green" style={{ backgroundColor: c.green + '2C', gap: spacing.sm }}><Row gap={spacing.sm}><Ionicons name="checkmark-circle" size={24} color={c.ink} /><View style={{ flex: 1 }}><T weight="bold">Done — command applied</T><T variant="small" color={c.inkSoft}>{applied}</T></View></Row><Row gap={spacing.sm}><Button title="Repeat another" variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => { setApplied(null); setTranscript(''); }} /><Button title="Go back" variant="secondary" size="sm" style={{ flex: 1 }} icon="arrow-back" onPress={() => router.back()} /></Row></Card> : null}
+          {applied ? <Card accent="green" style={{ backgroundColor: c.green + '2C', gap: spacing.sm }}><Row gap={spacing.sm}><Ionicons name="checkmark-circle" size={24} color={c.ink} /><View style={{ flex: 1 }}><T weight="bold">Done — command applied</T><T variant="small" color={c.inkSoft}>{applied}</T></View></Row><Row gap={spacing.sm}><Button title="Repeat another" variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => { setApplied(null); setTranscript(''); setSelected(null); setDelta(''); setTime(''); applyIdsRef.current = null; }} /><Button title="Go back" variant="secondary" size="sm" style={{ flex: 1 }} icon="arrow-back" onPress={() => router.back()} /></Row></Card> : null}
           {result ? (
             <Card accent={tone as any} style={{ gap: spacing.md }}>
               <Row justify="space-between" gap={spacing.sm}><View style={{ flex: 1 }}><T variant="label" color={c.inkSoft}>I HEARD</T><T variant="subtitle" weight="bold">“{result.transcript}”</T></View><Badge label={`${Math.round((result.confidence ?? 0) * 100)}% sure`} tone={tone as any} /></Row>
@@ -257,19 +427,19 @@ export function VoiceCommandScreen() {
                 </View>
               ) : null}
               {needsChoice ? (
-                <View style={{ gap: spacing.sm }}><T variant="label" color={c.inkSoft}>{f.needsClarification ? 'MATCHES — CHOOSE ONE' : 'MATCHED ITEM'}</T><View style={{ gap: 6 }}>{matches.map((m) => { const active = (selected?.id ?? f.taskId ?? f.habitId ?? f.goalId) === m.id; return (
-                  <Pressable key={m.id} onPress={() => { setSelected(m); if (result.intent === 'update_goal' && !delta && f.amount) setDelta(String(f.amount)); }} accessibilityRole="radio" accessibilityState={{ selected: active }} style={{ minHeight: 44, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radii.button, borderWidth: 2, borderColor: c.line, backgroundColor: active ? c.primary : c.cream }}><Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={19} color={c.ink} /><T variant="small" weight="semi" style={{ flex: 1 }}>{m.label}</T></Pressable>
+                <View style={{ gap: spacing.sm }}><T variant="label" color={c.inkSoft}>{f.needsClarification ? 'MATCHES — CHOOSE ONE' : 'MATCHED ITEM'}</T><View style={{ gap: 6 }}>{matches.map((m) => { const active = (selected?.id ?? defaultMatchId) === m.id; return (
+                  <Pressable key={m.id} onPress={() => { setSelected(m); applyIdsRef.current = null; if (result.intent === 'update_goal' && !delta && f.amount) setDelta(String(f.amount)); }} accessibilityRole="radio" accessibilityState={{ selected: active }} style={{ minHeight: 44, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radii.button, borderWidth: 2, borderColor: c.line, backgroundColor: active ? c.primary : c.cream }}><Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={19} color={c.ink} /><T variant="small" weight="semi" style={{ flex: 1 }}>{m.label}</T></Pressable>
                 ); })}</View></View>
               ) : null}
-              {result.intent === 'update_goal' ? <Input label="Amount to add to goal" value={delta} onChangeText={setDelta} keyboardType="numbers-and-punctuation" placeholder="e.g. 2" icon="add-circle-outline" hint={f.unit ? `Unit: ${f.unit}. Negative numbers correct a mistake.` : 'Use a negative number to correct a mistake.'} /> : null}
+              {result.intent === 'update_goal' ? <Input label="Amount to add to goal" value={delta} onChangeText={(value) => { setDelta(value); applyIdsRef.current = null; }} keyboardType="numbers-and-punctuation" placeholder="e.g. 2" icon="add-circle-outline" hint={f.unit ? `Unit: ${f.unit}. Negative numbers correct a mistake.` : 'Use a negative number to correct a mistake.'} /> : null}
               {result.intent === 'unknown' || f.needsTitle || f.needsTime ? <Input label="Add more detail" value={time} onChangeText={setTime} placeholder={f.needsTime ? 'e.g. at 18:30' : 'e.g. Pay rent tomorrow'} hint="We’ll combine this with your command and interpret again." /> : null}
               {f.needsTitle || f.needsTime || result.intent === 'unknown' ? <Button title="Interpret with extra detail" icon="refresh-outline" variant="secondary" loading={interpreting} onPress={() => { const combined = [result.transcript, time.trim()].filter(Boolean).join(' '); setTranscript(combined); void interpret(combined); }} /> : null}
               {result.intent !== 'unknown' && !f.needsTitle && !f.needsTime ? <Button title={applying ? 'Applying…' : result.intent === 'navigate' ? 'Open screen' : 'Confirm & apply'} icon={result.intent === 'navigate' ? 'arrow-forward' : 'checkmark-circle-outline'} loading={applying} onPress={() => void apply()} size="lg" /> : null}
-              <Button title="Cancel — nothing saved" variant="secondary" onPress={() => { setResult(null); setError(null); }} />
+              <Button title="Cancel — nothing saved" variant="secondary" onPress={() => { setResult(null); setError(null); setSelected(null); setDelta(''); setTime(''); applyIdsRef.current = null; }} />
               <T variant="caption" color={c.inkMuted}>{result.note ?? 'Preview only. Nothing was saved. Confirm in the app to apply this command.'}</T>
             </Card>
           ) : null}
-          {!result && !applied ? <><SectionHeader title="Try a command" subtitle="Tap an example to fill the box" /><View style={{ gap: spacing.sm }}>{EXAMPLES.map((ex) => <Card key={ex.text} onPress={() => { setTranscript(ex.text); setResult(null); setError(null); setApplied(null); setSelected(null); }} style={{ paddingVertical: spacing.md }}><Row gap={spacing.md}><View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: c.paper, borderWidth: 2, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={ex.icon as any} size={18} color={c.ink} /></View><View style={{ flex: 1 }}><T variant="caption" color={c.inkMuted}>{ex.label}</T><T variant="small" weight="semi">“{ex.text}”</T></View><Ionicons name="arrow-forward" size={16} color={c.inkMuted} /></Row></Card>)}</View></> : null}
+          {!result && !applied ? <><SectionHeader title="Try a command" subtitle="Tap an example to fill the box" /><View style={{ gap: spacing.sm }}>{EXAMPLES.map((ex) => <Card key={ex.text} onPress={() => { setTranscript(ex.text); setResult(null); setError(null); setApplied(null); setSelected(null); setDelta(''); setTime(''); applyIdsRef.current = null; }} style={{ paddingVertical: spacing.md }}><Row gap={spacing.md}><View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: c.paper, borderWidth: 2, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={ex.icon as any} size={18} color={c.ink} /></View><View style={{ flex: 1 }}><T variant="caption" color={c.inkMuted}>{ex.label}</T><T variant="small" weight="semi">“{ex.text}”</T></View><Ionicons name="arrow-forward" size={16} color={c.inkMuted} /></Row></Card>)}</View></> : null}
           <Card accent="cyan"><Row gap={spacing.sm}><Ionicons name="shield-checkmark-outline" size={19} color={c.ink} /><T variant="caption" color={c.inkSoft} style={{ flex: 1 }}>Voice interpretation only reads the modules needed to match a task, habit, goal or category. Your Digital Vault is never searched, read or modified by voice commands.</T></Row></Card>
         </>
       )}

@@ -4,7 +4,9 @@ export const uuid = z.string().uuid();
 export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
 export const monthKey = z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM');
 export const money = z.union([z.number(), z.string()]).transform((v) => (typeof v === 'number' ? v : Number(v))).refine((n) => Number.isFinite(n), 'Invalid amount');
-export const positiveMoney = money.refine((n) => n > 0, 'Amount must be greater than zero');
+export const positiveMoney = money
+  .refine((n) => n > 0, 'Amount must be greater than zero')
+  .refine((n) => n <= 1_000_000_000, 'Amount is too large');
 export const idParams = z.object({ id: uuid });
 
 export const paginationQuery = z.object({
@@ -162,7 +164,11 @@ export const goalCreateSchema = z.object({
 });
 export const goalUpdateSchema = goalCreateSchema.partial().extend({ expectedVersion: z.number().int().positive() });
 export const goalLogCreateSchema = z.object({
-  delta: z.number().refine((n) => n !== 0, 'Delta cannot be zero'),
+  delta: z.number()
+    .finite('Delta must be a finite number')
+    .refine((n) => n !== 0, 'Delta cannot be zero')
+    .refine((n) => Math.abs(n) <= 1_000_000_000, 'Delta is too large')
+    .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Delta supports at most 2 decimal places'),
   occurredOn: dateOnly.optional(),
   note: z.string().max(300).optional().nullable(),
 });
@@ -226,10 +232,19 @@ export const snippetCreateSchema = z.object({
 });
 export const snippetUpdateSchema = snippetCreateSchema.partial().extend({ expectedVersion: z.number().int().positive() });
 
+const timezoneName = z.string().min(1).max(60).refine((tz) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}, 'Invalid timezone');
+
 export const reminderCreateSchema = z.object({
   title: z.string().trim().min(1).max(160),
   scheduledAt: z.string().datetime(),
-  timezone: z.string().min(1).max(60).default('Asia/Kolkata'),
+  timezone: timezoneName.default('Asia/Kolkata'),
   recurrence: recurrenceSchema.nullable().optional(),
   enabled: z.boolean().default(true),
   targetType: z.enum(['task', 'goal', 'habit', 'document', 'subscription']).optional().nullable(),
@@ -343,13 +358,13 @@ export const sharedHabitCheckinSchema = z.object({ completed: z.boolean().defaul
 export const sharedReminderCreateSchema = z.object({
   title: z.string().trim().min(1).max(160),
   scheduledAt: z.string().datetime(),
-  timezone: z.string().min(1).default('Asia/Kolkata'),
+  timezone: timezoneName.default('Asia/Kolkata'),
   recurrence: recurrenceSchema.nullable().optional(),
 });
 export const sharedReminderUpdateSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   scheduledAt: z.string().datetime().optional(),
-  timezone: z.string().min(1).optional(),
+  timezone: timezoneName.optional(),
   recurrence: recurrenceSchema.nullable().optional(),
   action: z.enum(['accept', 'decline', 'cancel']).optional(),
   expectedVersion: z.number().int().positive().optional(),

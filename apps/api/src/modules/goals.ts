@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import {
   goalCreateSchema,
   goalLogCreateSchema,
@@ -163,16 +164,36 @@ goalsRouter.post(
       }
     }
     const profile = await prisma.profile.findUniqueOrThrow({ where: { userId } });
-    const created = await prisma.goalLog.create({
-      data: {
-        userId,
-        goalId: goal.id,
-        delta: body.delta.toFixed(2),
-        occurredOn: dateOnly(body.occurredOn ?? todayInTimezone(profile.timezone)),
-        note: body.note ?? null,
-        idempotencyKey: idempotencyKey ?? null,
-      },
+    const totals = await prisma.goalLog.aggregate({
+      where: { userId, goalId: goal.id, deletedAt: null },
+      _sum: { delta: true },
     });
+    const current = Number(totals._sum.delta ?? 0);
+    if (current + body.delta < 0) {
+      throw badRequest('Goal progress cannot become negative.', { delta: ['Progress cannot go below zero'] });
+    }
+    let created: Awaited<ReturnType<typeof prisma.goalLog.create>>;
+    try {
+      created = await prisma.goalLog.create({
+        data: {
+          userId,
+          goalId: goal.id,
+          delta: body.delta.toFixed(2),
+          occurredOn: dateOnly(body.occurredOn ?? todayInTimezone(profile.timezone)),
+          note: body.note ?? null,
+          idempotencyKey: idempotencyKey ?? null,
+        },
+      });
+    } catch (error) {
+      if (idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await prisma.goalLog.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
+        if (existing) {
+          if (existing.goalId !== goal.id) throw conflict(errorCodes.IDEMPOTENCY_MISMATCH, 'This idempotency key was used for another goal.');
+          return dataResponse(res, existing, 200);
+        }
+      }
+      throw error;
+    }
     return dataResponse(res, created, 201);
   }),
 );

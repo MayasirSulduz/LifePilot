@@ -1049,6 +1049,9 @@ togetherRouter.post(
     const body = validate(sharedReminderCreateSchema, req.body);
     const userId = req.user!.userId;
     const member = await requireMember(String(req.params.id), userId);
+    if (new Date(body.scheduledAt).getTime() <= Date.now()) {
+      throw badRequest('Reminder time must be in the future.', { scheduledAt: ['Must be in the future'] });
+    }
     const members = await activeSpaceMembers(member.spaceId);
     const created = await prisma.$transaction(async (tx) => {
       const reminder = await tx.sharedReminder.create({

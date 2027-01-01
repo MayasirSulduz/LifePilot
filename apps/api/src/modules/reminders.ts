@@ -76,11 +76,15 @@ remindersRouter.post(
     const body = validate(reminderCreateSchema, req.body);
     const userId = req.user!.userId;
     await verifyTarget(userId, body.targetType, body.targetId);
+    const scheduledAt = new Date(body.scheduledAt);
+    if (scheduledAt.getTime() <= Date.now()) {
+      throw badRequest('Reminder time must be in the future.', { scheduledAt: ['Must be in the future'] });
+    }
     const created = await prisma.reminder.create({
       data: {
         userId,
         title: body.title,
-        scheduledAt: new Date(body.scheduledAt),
+        scheduledAt,
         timezone: body.timezone,
         recurrence: body.recurrence ? (body.recurrence as object) : undefined,
         enabled: body.enabled,
@@ -108,6 +112,9 @@ remindersRouter.patch(
     const existing = await prisma.reminder.findFirst({ where: { id: String(req.params.id), userId: req.user!.userId, deletedAt: null } });
     if (!existing) throw notFound('Reminder');
     assertVersion(existing.version, body.expectedVersion);
+    if (body.scheduledAt !== undefined && new Date(body.scheduledAt).getTime() <= Date.now()) {
+      throw badRequest('Reminder time must be in the future.', { scheduledAt: ['Must be in the future'] });
+    }
     if (body.targetType || body.targetId) await verifyTarget(req.user!.userId, body.targetType ?? existing.targetType, body.targetId ?? existing.targetId);
     const updated = await prisma.reminder.update({
       where: { id: existing.id },

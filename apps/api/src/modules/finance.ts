@@ -230,6 +230,9 @@ financeRouter.post(
   asyncHandler(async (req, res) => {
     const body = validate(transactionCreateSchema, req.body);
     const userId = req.user!.userId;
+    if (body.occurredOn && !isValidDateOnly(body.occurredOn)) {
+      throw badRequest('Date must be a valid YYYY-MM-DD date.', { occurredOn: ['Invalid date'] });
+    }
     if (body.id) {
       const existing = await prisma.transaction.findUnique({ where: { id: body.id }, include: { category: true } });
       if (existing) {
@@ -270,6 +273,9 @@ financeRouter.patch(
     const userId = req.user!.userId;
     const existing = await prisma.transaction.findFirst({ where: { id: String(req.params.id), userId, deletedAt: null } });
     if (!existing) throw notFound('Transaction');
+    if (body.occurredOn && !isValidDateOnly(body.occurredOn)) {
+      throw badRequest('Date must be a valid YYYY-MM-DD date.', { occurredOn: ['Invalid date'] });
+    }
     assertVersion(existing.version, body.expectedVersion);
     const nextType = body.type ?? existing.type;
     const nextCategoryId = body.categoryId ?? existing.categoryId;
@@ -312,6 +318,12 @@ financeRouter.delete(
     return res.status(204).send();
   }),
 );
+
+function isValidDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 
 function todayForInstant(instant: Date, timezone: string): string {
   try {

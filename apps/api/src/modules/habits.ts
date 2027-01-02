@@ -281,6 +281,19 @@ habitsRouter.put(
     if (date < start) throw badRequest('Cannot log a date before the habit started.', { date: ['Before habit start date'] });
     const info = versionForDate(habit, habit.versions, date);
     const existing = await prisma.habitLog.findUnique({ where: { habitId_localDate: { habitId, localDate: dateOnly(date) } } });
+    const sameNote = body.note === undefined || existing?.note === body.note;
+    if (existing && Number(existing.value) === body.value && sameNote) {
+      return res.status(200).json(
+        serialize({
+          data: {
+            ...existing,
+            value: Number(existing.value),
+            target: info.target,
+            completed: Number(existing.value) >= info.target,
+          },
+        }),
+      );
+    }
     const log = await prisma.habitLog.upsert({
       where: { habitId_localDate: { habitId, localDate: dateOnly(date) } },
       create: { userId, habitId, localDate: dateOnly(date), value: body.value, note: body.note ?? null },
